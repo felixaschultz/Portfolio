@@ -105,18 +105,40 @@ function parseArgs(argv: string[]) {
 const libraryUrl = (process.env.PHOTO_API_URL?.trim() || "https://photo-api.felix-schultz.dk").replace(/\/$/, "");
 const adminKey = process.env.PHOTO_API_ADMIN_KEY?.trim() ?? "";
 
+/** The host's proxy rate-limits bursts (429) — back off and retry rather than failing the photo. */
+const MAX_RETRIES = 6;
+let rateLimitNoticeShown = false;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function libraryPost<T>(path: string, body: unknown, rawBody?: Uint8Array<ArrayBuffer>): Promise<T> {
-  const res = await fetch(`${libraryUrl}${path}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${adminKey}`,
-      "Content-Type": rawBody ? "application/octet-stream" : "application/json",
-    },
-    body: rawBody ?? JSON.stringify(body),
-  });
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status} for ${path}`);
-  return json;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${libraryUrl}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminKey}`,
+        "Content-Type": rawBody ? "application/octet-stream" : "application/json",
+      },
+      body: rawBody ?? JSON.stringify(body),
+    });
+    if ((res.status === 429 || res.status === 503) && attempt < MAX_RETRIES) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      // 5s, 10s, 20s, 40s, 60s, 60s (plus jitter so parallel workers don't retry in lockstep)
+      const delay = (retryAfter > 0 ? retryAfter * 1000 : Math.min(60_000, 5000 * 2 ** attempt)) + Math.random() * 1000;
+      if (!rateLimitNoticeShown) {
+        rateLimitNoticeShown = true;
+        console.warn(`    … server is rate-limiting (HTTP ${res.status}) — waiting and retrying. If this keeps happening, use --concurrency 1.`);
+      }
+      await res.body?.cancel();
+      await sleep(delay);
+      continue;
+    }
+    const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status} for ${path}`);
+    return json;
+  }
 }
 
 function localized(value: LocalizedString | string | undefined): string {

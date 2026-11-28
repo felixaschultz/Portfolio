@@ -15,6 +15,8 @@ export type GalleryImageItem = {
   /** Original asset dimensions for mosaic layout. */
   width?: number;
   height?: number;
+  /** JPEG URL for social previews when imageUrl is a format some crawlers skip (e.g. WebP). */
+  shareImageUrl?: string;
 };
 
 export type GalleryNavItem = {
@@ -72,6 +74,22 @@ export function resolvePublicGalleryShopUrl(gallery: {
   const token = gallery.shopToken?.trim();
   if (!token) return undefined;
   return `/shop/gallery/${encodeURIComponent(token)}`;
+}
+
+/** URL segment for a photo: its key without the internal source prefix ("library-…" / "flickr-…"). */
+export function photoPathSegment(key: string): string {
+  return key.replace(/^(library|flickr)-/, "");
+}
+
+/** `/en/photography/{slug}` or, with a photo open, `/en/photography/{slug}/{photo}`. */
+export function galleryPhotoPath(base: string, gallerySlug: string, photoKey?: string | null): string {
+  const gallery = `${base}/photography/${gallerySlug}`;
+  return photoKey ? `${gallery}/${encodeURIComponent(photoPathSegment(photoKey))}` : gallery;
+}
+
+/** The image a photo URL segment points at (accepts full keys too, e.g. from old ?photo= links). */
+export function findImageByPathSegment<T extends { _key: string }>(images: T[], segment: string): T | undefined {
+  return images.find((img) => img._key === segment || photoPathSegment(img._key) === segment);
 }
 
 /** Single image in the cross-gallery “all photos” index. */

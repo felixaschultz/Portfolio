@@ -1,8 +1,16 @@
-import type { GalleryDetail, GalleryImageItem, GalleryListItem, PortfolioPhotoItem } from "./galleries";
+import {
+  findImageByPathSegment,
+  galleryPhotoPath,
+  type GalleryDetail,
+  type GalleryImageItem,
+  type GalleryListItem,
+  type PortfolioPhotoItem,
+} from "./galleries";
 import { formatGalleryDate } from "./format-gallery-date";
 import { INITIAL_GALLERY_BATCH } from "./gallery-performance";
 import { localizedField, type Locale } from "./i18n";
-import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, SITE_NAME, buildPageMeta, getSiteUrl, pageUrl } from "./seo";
+import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, SITE_NAME, buildPageMeta, getSiteUrl, pageUrl, pageUrlForSite } from "./seo";
+import { siteOriginForLocale } from "./site-domains";
 import { seoCopy } from "./seo-copy";
 
 /** Meta description for a gallery — localized copy, then location/date context. */
@@ -57,12 +65,16 @@ export function buildGalleryJsonLd(gallery: GalleryDetail, locale: Locale): Reco
 }
 
 /** Per-gallery document + Open Graph / Twitter meta, plus ImageGallery structured data. */
-export function buildGalleryPageMeta(gallery: GalleryDetail, locale: Locale) {
+/**
+ * With `photoSegment` (a /photography/{slug}/{photo} URL) social previews show that photo and link to it,
+ * while the canonical URL stays the gallery so search engines don't index each photo as a duplicate page.
+ */
+export function buildGalleryPageMeta(gallery: GalleryDetail, locale: Locale, photoSegment?: string) {
   const title = localizedField(gallery.title, locale) || seoCopy(locale, "photographyTitle");
   const description = galleryMetaDescription(gallery, locale);
   const image = gallery.coverOgUrl || gallery.coverUrl || gallery.images[0]?.imageUrl;
 
-  return [
+  const tags = [
     ...buildPageMeta({
       title,
       ogTitle: title,
@@ -76,6 +88,24 @@ export function buildGalleryPageMeta(gallery: GalleryDetail, locale: Locale) {
     }),
     { "script:ld+json": buildGalleryJsonLd(gallery, locale) },
   ];
+
+  const photo = photoSegment ? findImageByPathSegment(gallery.images, photoSegment) : undefined;
+  if (!photo) return tags;
+
+  const photoUrl = pageUrlForSite(siteOriginForLocale(locale), locale, galleryPhotoPath("", gallery.slug, photo._key));
+  const photoImage = photo.shareImageUrl ?? photo.imageFullUrl ?? photo.imageUrl;
+  const photoAlt = photo.alt || photo.caption || title;
+  return tags
+    // Real dimensions differ from the 1200×630 card size, so let crawlers measure the photo.
+    .filter((tag) => !("property" in tag && (tag.property === "og:image:width" || tag.property === "og:image:height")))
+    .map((tag) => {
+      if (!("property" in tag) && !("name" in tag)) return tag;
+      const key = "property" in tag ? tag.property : tag.name;
+      if (key === "og:url") return { ...tag, content: photoUrl };
+      if (key === "og:image" || key === "twitter:image") return { ...tag, content: photoImage };
+      if (key === "og:image:alt" || key === "twitter:image:alt") return { ...tag, content: photoAlt };
+      return tag;
+    });
 }
 
 /** schema.org CollectionPage + ItemList for the /photography listing page. */

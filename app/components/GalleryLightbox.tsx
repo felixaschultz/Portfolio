@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import type { GalleryImageItem } from "../lib/galleries";
+import { findImageByPathSegment, galleryPhotoPath, type GalleryImageItem } from "../lib/galleries";
 import { preloadImage } from "../lib/preload-image";
 import { Modal } from "./Modal";
 import { ProtectedGallerySurface } from "./ProtectedGallerySurface";
@@ -15,10 +15,31 @@ type GalleryLightboxProps = {
   captionFor: (image: GalleryImageItem) => string;
 };
 
+/**
+ * The open photo lives in the path — /en/photography/{slug}/{photo} — so shared links are clean.
+ * Switching photos only changes the :photo param; the route skips reloading its data for that.
+ */
+function useNavigateToPhoto() {
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const { locale, slug } = useParams();
+
+  return useCallback(
+    (key: string | null) => {
+      if (!locale || !slug) return;
+      navigate(
+        { pathname: galleryPhotoPath(`/${locale}`, slug, key), search },
+        { replace: true, preventScrollReset: true },
+      );
+    },
+    [navigate, search, locale, slug],
+  );
+}
+
 export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLightboxProps) {
   const { t } = useTranslation();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const photoKey = searchParams.get("photo");
+  const { photo: photoSegment } = useParams();
+  const photoKey = photoSegment ? (findImageByPathSegment(images, photoSegment)?._key ?? photoSegment) : null;
 
   const activeIndex = photoKey ? images.findIndex((img) => img._key === photoKey) : -1;
   const activeImage = activeIndex >= 0 ? images[activeIndex] : null;
@@ -31,20 +52,7 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
   const displayIndex = effectiveKey ? images.findIndex((img) => img._key === effectiveKey) : -1;
   const displayImage = displayIndex >= 0 ? images[displayIndex] : null;
 
-  const setPhotoKey = useCallback(
-    (key: string | null) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (key) next.set("photo", key);
-          else next.delete("photo");
-          return next;
-        },
-        { replace: true, preventScrollReset: true },
-      );
-    },
-    [setSearchParams],
-  );
+  const setPhotoKey = useNavigateToPhoto();
 
   useEffect(() => {
     if (photoKey && !images.some((img) => img._key === photoKey)) {
@@ -194,18 +202,8 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
   );
 }
 
-/** Open the lightbox for a given image key (updates URL). */
+/** Open the lightbox for a given image key (updates the URL path). */
 export function useGalleryLightbox() {
-  const [, setSearchParams] = useSearchParams();
-
-  return useCallback((key: string) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("photo", key);
-        return next;
-      },
-      { replace: true, preventScrollReset: true },
-    );
-  }, [setSearchParams]);
+  const navigateToPhoto = useNavigateToPhoto();
+  return useCallback((key: string) => navigateToPhoto(key), [navigateToPhoto]);
 }

@@ -41,6 +41,6 @@ export default [
     route("photography/photos/tag/:tag", "routes/$locale.photography.photos.tag.$tag.tsx"),
     route("photography/tag/:tag", "routes/$locale.photography.tag.$tag.tsx"),
     route("photography/category/:category", "routes/$locale.photography.category.$category.tsx"),
-    route("photography/:slug", "routes/$locale.photography.$slug.tsx"),
+    route("photography/:slug/:photo?", "routes/$locale.photography.$slug.tsx"),
   ]),
 ] satisfies RouteConfig;

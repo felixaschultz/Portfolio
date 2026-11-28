@@ -1,0 +1,180 @@
+
+> migrate:library
+> tsx scripts/migrate-sanity-to-library.ts --all --max-size 3072
+
+85 galleries with Sanity-hosted images · 8377 images · ~97353 MB
+Target: https://photo-api.felix-schultz.dk (new albums public, server downloads from Sanity, resized to 3072px q88)
+
+→ egernsund-vs-hjordkaer (existing album) · 307 images
+    0 copied · 307 already there · 0 failed
+→ 70-cm-water-in-graasten-viadukt (existing album) · 13 images
+    0 copied · 13 already there · 0 failed
+→ den-store-bjorn (existing album) · 11 images
+    0 copied · 11 already there · 0 failed
+→ egernsund-vs-midtals-if (existing album) · 201 images
+    0 copied · 201 already there · 0 failed
+→ knivsbergfest-2026 (existing album) · 276 images
+    0 copied · 276 already there · 0 failed
+→ kliple-maerke-2026-market (existing album) · 35 images
+    0 copied · 35 already there · 0 failed
+→ kliple-maerke-2026-albert-heath (existing album) · 72 images
+    0 copied · 72 already there · 0 failed
+→ kliple-maerke-2026-omar (existing album) · 68 images
+    0 copied · 68 already there · 0 failed
+→ kliple-maerke-2026-deejay-junior (existing album) · 107 images
+    0 copied · 107 already there · 0 failed
+→ kliple-maerke-2026-trucks (existing album) · 59 images
+    0 copied · 59 already there · 0 failed
+→ kliple-maerke-2026-louis-jarto (existing album) · 79 images
+    … server is rate-limiting (HTTP 429) — waiting and retrying. If this keeps happening, use --concurrency 1.
+    0 copied · 79 already there · 0 failed
+→ kliple-maerke-2026-harske-hubbi (existing album) · 125 images
+    0 copied · 125 already there · 0 failed
+→ kliple-maerke-2026-tivoli-fest (existing album) · 53 images
+    0 copied · 53 already there · 0 failed
+→ kliple-maerke-2026-smugkoren (existing album) · 80 images
+    0 copied · 80 already there · 0 failed
+→ kliple-maerke-2026-80-s-show (existing album) · 605 images
+    0 copied · 605 already there · 0 failed
+→ egernsund-vs-graasten (existing album) · 180 images
+    0 copied · 180 already there · 0 failed
+→ oldtimerlobet-2026-cars-part-4 (existing album) · 369 images
+    0 copied · 369 already there · 0 failed
+→ oldtimerlobet-2026-mopeds-and-bicycles (existing album) · 237 images
+    0 copied · 237 already there · 0 failed
+→ oldtimerlobet-2026-tractors (existing album) · 53 images
+    0 copied · 53 already there · 0 failed
+→ oldtimerlobet-2026-harley (existing album) · 18 images
+    0 copied · 18 already there · 0 failed
+→ oldtimerlobet-2026-hygge (existing album) · 141 images
+    0 copied · 141 already there · 0 failed
+→ oldtimerlobet-2026-cars-part-2 (existing album) · 352 images
+    0 copied · 352 already there · 0 failed
+→ oldtimerlobet-2026-cars-part-5 (existing album) · 54 images
+    0 copied · 54 already there · 0 failed
+→ oldtimerlobet-2026-cars-part-1 (existing album) · 348 images
+    0 copied · 348 already there · 0 failed
+→ oldtimerlobet-2026-trucks (existing album) · 43 images
+    0 copied · 43 already there · 0 failed
+→ oldtimerlobet-2026-cars-part-3 (existing album) · 372 images
+    81 copied · 291 already there · 0 failed
+→ egernsund-vs-aabenraa (existing album) · 179 images
+    0 copied · 179 already there · 0 failed
+→ the-postman-noffel-festival-2026 (existing album) · 74 images
+    0 copied · 74 already there · 0 failed
+→ solid-sound-noffel-festival-2026 (existing album) · 70 images
+    0 copied · 70 already there · 0 failed
+→ mike-cope-noffel-festival-2026 (existing album) · 22 images
+    0 copied · 22 already there · 0 failed
+→ pp-tough-noffel-festival-2026 (existing album) · 99 images
+    0 copied · 99 already there · 0 failed
+→ zerox-noffel-festival-2026 (existing album) · 136 images
+    0 copied · 136 already there · 0 failed
+→ nicklas-emil-noffel-festival-2026 (existing album) · 39 images
+    0 copied · 39 already there · 0 failed
+→ selvhenter-noffel-festival-2026 (existing album) · 62 images
+    0 copied · 62 already there · 0 failed
+→ hygge-noffel-festival-2026 (existing album) · 14 images
+    0 copied · 14 already there · 0 failed
+→ hygge-tour (existing album) · 47 images
+    0 copied · 47 already there · 0 failed
+→ topping-out-ceremony (existing album) · 89 images
+    0 copied · 89 already there · 0 failed
+→ ekif-vs-starup (existing album) · 12 images
+    0 copied · 12 already there · 0 failed
+→ egernsund-vs-padborg (existing album) · 69 images
+    0 copied · 69 already there · 0 failed
+→ egernsund-vs-bns (existing album) · 158 images
+    0 copied · 158 already there · 0 failed
+→ 2dreams-anniversary (existing album) · 35 images
+    0 copied · 35 already there · 0 failed
+→ grasten-spring-walk (existing album) · 44 images
+    0 copied · 44 already there · 0 failed
+→ weltmeister-syndicate-back-to-the-roots-2026 (existing album) · 37 images
+    0 copied · 37 already there · 0 failed
+→ jensen-fra-provinsen-back-to-the-roots-2026 (existing album) · 30 images
+    0 copied · 30 already there · 0 failed
+→ minor-gold-back-to-the-roots-2026 (existing album) · 36 images
+    0 copied · 36 already there · 0 failed
+→ haugland-back-to-the-roots-2026 (existing album) · 29 images
+    0 copied · 29 already there · 0 failed
+→ opening-back-to-the-roots (existing album) · 21 images
+    0 copied · 21 already there · 0 failed
+→ fairytale-at-the-grasten-castle (existing album) · 28 images
+    0 copied · 28 already there · 0 failed
+→ polarlights-grasten-castle-2026 (existing album) · 9 images
+    0 copied · 9 already there · 0 failed
+→ polarlights-grasten-2026 (existing album) · 22 images
+    0 copied · 22 already there · 0 failed
+→ gerhard-and-grandchild (existing album) · 22 images
+    0 copied · 22 already there · 0 failed
+→ wedding-emilie-and-mikkel (existing album) · 29 images
+    0 copied · 29 already there · 0 failed
+→ asa-software-support-and-sales-team (existing album) · 18 images
+    0 copied · 18 already there · 0 failed
+→ grasten-castle-change-of-guard (existing album) · 93 images
+    0 copied · 93 already there · 0 failed
+→ grasten-oldtimerrace-2025-part-1 (existing album) · 95 images
+    0 copied · 95 already there · 0 failed
+→ grasten-oldtimerrace-2025-part-2 (existing album) · 212 images
+    0 copied · 212 already there · 0 failed
+→ feeling-noffel-festival-2025 (existing album) · 38 images
+    0 copied · 38 already there · 0 failed
+→ lars-rasmussen-noffel-festival-2025 (existing album) · 38 images
+    0 copied · 38 already there · 0 failed
+→ beatnix-noffel-festival-2025 (existing album) · 45 images
+    0 copied · 45 already there · 0 failed
+→ ae-band-noffel-festival-2025 (existing album) · 61 images
+    0 copied · 61 already there · 0 failed
+→ sonderborg-drumps-and-pips-noffel-festival (existing album) · 66 images
+    0 copied · 66 already there · 0 failed
+→ moeller-co (existing album) · 6 images
+    0 copied · 6 already there · 0 failed
+→ dyvig-sonderborg (existing album) · 357 images
+    0 copied · 357 already there · 0 failed
+→ brian-and-thomas-o-driscoll-back-to-the-roots-2025 (existing album) · 10 images
+    0 copied · 10 already there · 0 failed
+→ viik-back-to-the-roots-2025 (existing album) · 272 images
+    0 copied · 272 already there · 0 failed
+→ sjaelfugl-back-to-the-roots-2025 (existing album) · 30 images
+    0 copied · 30 already there · 0 failed
+→ opening-night-back-to-the-roots-2025 (existing album) · 27 images
+    0 copied · 27 already there · 0 failed
+→ polarlights-over-aarhus (existing album) · 23 images
+    0 copied · 23 already there · 0 failed
+→ smoke-at-erhvervsakademiet-aarhus (existing album) · 28 images
+    0 copied · 28 already there · 0 failed
+→ aarhus-o (existing album) · 51 images
+    0 copied · 51 already there · 0 failed
+→ aarhus-city-night-tour (existing album) · 39 images
+    0 copied · 39 already there · 0 failed
+→ aarhus-o-with-the-drone (existing album) · 10 images
+    0 copied · 10 already there · 0 failed
+→ aarhus (existing album) · 31 images
+    0 copied · 31 already there · 0 failed
+→ aarhus-harbor (existing album) · 44 images
+    0 copied · 44 already there · 0 failed
+→ cykelfaergen-s-graenzenlos-recordings (existing album) · 62 images
+    0 copied · 62 already there · 0 failed
+→ bicycleferry-recordings-for-ndr-landpartie (existing album) · 58 images
+    0 copied · 58 already there · 0 failed
+→ flensburger-fjord-drone-shots (existing album) · 10 images
+    0 copied · 10 already there · 0 failed
+→ tenor-ocean (existing album) · 5 images
+    0 copied · 5 already there · 0 failed
+→ photoshoot-maison-anca (existing album) · 70 images
+    0 copied · 70 already there · 0 failed
+→ soleng-saturday (existing album) · 217 images
+    0 copied · 217 already there · 0 failed
+→ soleng-festival-thursday (existing album) · 403 images
+    0 copied · 403 already there · 0 failed
+→ soleng-festival (existing album) · 69 images
+    0 copied · 69 already there · 0 failed
+→ sonderborg-kulturnat-2019-roehnrad (existing album) · 41 images
+    0 copied · 41 already there · 0 failed
+→ back-to-the-roots-2019 (existing album) · 168 images
+    0 copied · 168 already there · 0 failed
+→ gala-deutsche-schule-sonderburg (existing album) · 10 images
+    0 copied · 10 already there · 0 failed
+
+Done: 81 copied · 8296 already there · 0 failed

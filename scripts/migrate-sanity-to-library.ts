@@ -17,6 +17,7 @@
  *   Options: --visibility private (default: public)  --concurrency 3  --relay
  *            --max-size 3072 [--quality 88]   store a resized copy (long edge, px) instead of the
  *                                             full original — via Sanity's CDN, so far less data moves
+ *            --covers-only                    only set each library album's cover to the gallery's Sanity cover
  *
  * Env: SANITY_PROJECT_ID, SANITY_DATASET, SANITY_API_TOKEN, PHOTO_API_URL, PHOTO_API_ADMIN_KEY
  */
@@ -45,6 +46,7 @@ type SanityGalleryImage = {
 
 type SanityGallery = {
   slug: string;
+  coverImageKey?: string;
   title?: LocalizedString;
   description?: LocalizedString;
   takenAt?: string;
@@ -54,6 +56,7 @@ type SanityGallery = {
 const GALLERIES_QUERY = `*[_type == "gallery" && defined(slug.current) && !(_id in path("drafts.**"))]
   | order(takenAt desc) {
     "slug": slug.current,
+    coverImageKey,
     title,
     description,
     takenAt,
@@ -81,12 +84,14 @@ function parseArgs(argv: string[]) {
     concurrency: 3,
     maxSize: 0,
     quality: 88,
+    coversOnly: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--all") opts.all = true;
     else if (arg === "--relay") opts.relay = true;
+    else if (arg === "--covers-only") opts.coversOnly = true;
     else if (arg === "--gallery") opts.galleries.push(...(argv[++i] ?? "").split(",").filter(Boolean));
     else if (arg === "--visibility") opts.visibility = argv[++i] === "private" ? "private" : "public";
     else if (arg === "--concurrency") opts.concurrency = Math.max(1, Number(argv[++i]) || 3);
@@ -232,6 +237,24 @@ async function copyImage(albumSlug: string, image: SanityGalleryImage): Promise<
   }
 }
 
+/** Same rule as the site (gallery-cover.ts): the explicit cover, else the first image. */
+function sanityCoverImage(gallery: SanityGallery, images: SanityGalleryImage[]): SanityGalleryImage | undefined {
+  return images.find((img) => img._key === gallery.coverImageKey) ?? images[0];
+}
+
+/** Points the library album's cover at the photo imported from the gallery's Sanity cover. */
+async function syncCover(albumSlug: string, gallery: SanityGallery, images: SanityGalleryImage[]): Promise<boolean> {
+  const cover = sanityCoverImage(gallery, images);
+  if (!cover?.sha1) return false;
+  try {
+    await libraryPost(`/api/v1/albums/${albumSlug}/cover`, { sourceRef: cover.sha1 });
+    return true;
+  } catch (err) {
+    console.error(`    ✗ cover: ${err instanceof Error ? err.message : err}`);
+    return false;
+  }
+}
+
 /** Runs `fn` over `items` with at most `limit` in flight. */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
@@ -310,11 +333,14 @@ async function main() {
     }
     console.log(`→ ${album.slug} (${created ? "new album" : "existing album"}) · ${images.length} images`);
 
-    const results = await mapLimit(images, opts.concurrency, (img) => copyImage(album.slug, img));
-    const counts = { copied: 0, skipped: 0, failed: 0 };
-    for (const r of results) counts[r]++;
-    console.log(`    ${counts.copied} copied · ${counts.skipped} already there · ${counts.failed} failed`);
-    for (const key of Object.keys(totals) as CopyResult[]) totals[key] += counts[key];
+    if (!opts.coversOnly) {
+      const results = await mapLimit(images, opts.concurrency, (img) => copyImage(album.slug, img));
+      const counts = { copied: 0, skipped: 0, failed: 0 };
+      for (const r of results) counts[r]++;
+      console.log(`    ${counts.copied} copied · ${counts.skipped} already there · ${counts.failed} failed`);
+      for (const key of Object.keys(totals) as CopyResult[]) totals[key] += counts[key];
+    }
+    if (await syncCover(album.slug, gallery, images)) console.log("    cover set");
   }
 
   console.log(`\nDone: ${totals.copied} copied · ${totals.skipped} already there · ${totals.failed} failed`);

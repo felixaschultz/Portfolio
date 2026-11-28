@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { GalleryResponsiveLabel } from "./GalleryResponsiveLabel";
-import type { GalleryListItem, PortfolioPhotoItem } from "../lib/galleries";
+import { galleryPhotoPath, type GalleryListItem, type PortfolioPhotoItem } from "../lib/galleries";
 import {
   collectGalleryTags,
   photoHasTag,
@@ -87,7 +87,7 @@ export function AllPhotosOverview({ photos, galleries, activeTag = null }: AllPh
               const tile = (
                 <figure className="gallery-mosaic__item all-photos__figure">
                   <Link
-                    to={`${base}/photography/${photo.gallerySlug}?photo=${photo._key}`}
+                    to={galleryPhotoPath(base, photo.gallerySlug, photo._key)}
                     className="all-photos__link"
                   >
                     <GalleryImage

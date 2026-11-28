@@ -60,7 +60,9 @@ Used by `npm run migrate:library` in the portfolio repo to copy Sanity galleries
 POST /api/v1/albums                        {title, slug?, description?, takenAt?, visibility?}  → existing album with that slug, or a new one
 POST /api/v1/uploads                       {album, name, size, sha1?}  → {uploadId, chunkSize} | {duplicate: true}
 POST /api/v1/uploads/{id}/chunk?offset=N   raw bytes
-POST /api/v1/uploads/{id}/finish           {title?, alt?}  → {photo} | {duplicate: true}
+POST /api/v1/uploads/{id}/finish           {title?, alt?, sourceRef?}  → {photo} | {duplicate: true}
+POST /api/v1/imports                       {album, url, name?, sourceRef?, title?, alt?}  → server downloads from cdn.sanity.io
+POST /api/v1/albums/{slug}/cover           {sourceRef}  → album cover = the photo imported from that source
 ```
 
 ## Local development

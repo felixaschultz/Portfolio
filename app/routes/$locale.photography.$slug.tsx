@@ -1,7 +1,7 @@
-import { redirect, useLoaderData } from "react-router";
+import { redirect, useLoaderData, type ShouldRevalidateFunctionArgs } from "react-router";
 import type { Route } from "./+types/$locale.photography.$slug";
 import { GalleryView } from "../components/GalleryView";
-import type { GalleryNavItem } from "../lib/galleries";
+import { findImageByPathSegment, galleryPhotoPath, type GalleryNavItem } from "../lib/galleries";
 import { fetchGalleryDetailBySlug, fetchGalleryNavList } from "../lib/sanity.server";
 import { createI18n, defaultLocale, isValidLocale, type Locale } from "../lib/i18n";
 import { buildGalleryAlbumMetaLine } from "../lib/gallery-meta";
@@ -9,8 +9,13 @@ import { buildGalleryPageMeta } from "../lib/gallery-seo";
 import { buildPageMeta } from "../lib/seo";
 import { seoCopy } from "../lib/seo-copy";
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function loader({ params, request }: Route.LoaderArgs) {
   const locale = isValidLocale(params.locale ?? "") ? (params.locale as Locale) : defaultLocale;
+  // Old share links used ?photo=<key>; the open photo now lives in the path.
+  const legacyPhoto = new URL(request.url).searchParams.get("photo");
+  if (legacyPhoto && !params.photo) {
+    throw redirect(galleryPhotoPath(`/${locale}`, params.slug!, legacyPhoto), 301);
+  }
   const [gallery, navGalleries] = await Promise.all([
     fetchGalleryDetailBySlug(params.slug!, locale),
     fetchGalleryNavList(),
@@ -20,7 +25,10 @@ export async function loader({ params }: Route.LoaderArgs) {
   }
   // e.g. a flickr-… URL whose album now lives in the photo library under its own slug
   if (gallery.slug !== params.slug) {
-    throw redirect(`/${locale}/photography/${gallery.slug}`, 301);
+    throw redirect(galleryPhotoPath(`/${locale}`, gallery.slug, params.photo), 301);
+  }
+  if (params.photo && !findImageByPathSegment(gallery.images, params.photo)) {
+    throw redirect(galleryPhotoPath(`/${locale}`, gallery.slug), 302);
   }
   const index = navGalleries.findIndex((g) => g.slug === gallery.slug);
   const toNav = (item: (typeof navGalleries)[number] | undefined): GalleryNavItem | null =>
@@ -39,11 +47,20 @@ export async function loader({ params }: Route.LoaderArgs) {
   };
 }
 
+/** Opening, closing or switching photos only changes :photo — the gallery data stays the same. */
+export function shouldRevalidate({ currentParams, nextParams, currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+  const sameGallery =
+    currentParams.locale === nextParams.locale &&
+    currentParams.slug === nextParams.slug &&
+    currentUrl.search === nextUrl.search;
+  return sameGallery ? false : defaultShouldRevalidate;
+}
+
 export function meta({ data, params }: Route.MetaArgs) {
   const locale = isValidLocale(params.locale ?? "") ? (params.locale as Locale) : defaultLocale;
   const gallery = data?.gallery ?? data?.photo;
   if (gallery) {
-    return buildGalleryPageMeta(gallery, locale);
+    return buildGalleryPageMeta(gallery, locale, params.photo);
   }
   return buildPageMeta({
     title: seoCopy(locale, "photographyTitle"),

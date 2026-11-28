@@ -152,6 +152,7 @@ function libraryPhotoToImage(photo: LibraryPhoto): GalleryImageItem {
     caption: photo.title ?? undefined,
     width: photo.width,
     height: photo.height,
+    shareImageUrl: photo.jpgSrc,
   };
 }
 
@@ -178,6 +179,24 @@ export function libraryAlbumToNavItem(album: LibraryAlbum): GalleryNavItem {
     coverUrl: album.cover!.src,
     coverSrcSet: album.cover!.srcSet,
     coverBlurUrl: album.cover!.blurSrc,
+  };
+}
+
+/**
+ * Cover fields for a Sanity gallery whose photos now come from the library, so its cards, hero,
+ * and social previews stop depending on Sanity-hosted images.
+ */
+export function libraryCoverFields(
+  album: LibraryAlbum,
+  withHero = false,
+): Pick<GalleryListItem, "coverUrl" | "coverSrcSet" | "coverBlurUrl" | "coverOgUrl" | "coverHeroUrl" | "coverHeroSrcSet"> {
+  const cover = album.cover!;
+  return {
+    coverUrl: cover.src,
+    coverSrcSet: cover.srcSet,
+    coverBlurUrl: cover.blurSrc,
+    coverOgUrl: cover.jpgSrc,
+    ...(withHero ? { coverHeroUrl: cover.fullSrc, coverHeroSrcSet: cover.fullSrcSet } : {}),
   };
 }
 

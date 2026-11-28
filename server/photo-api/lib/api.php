@@ -16,6 +16,7 @@ defined('PHOTO_API') || exit;
  *   POST /api/v1/uploads/{id}/finish          {title?, alt?, sourceRef?} → {photo} or {duplicate: true}
  *   POST /api/v1/imports                      {album, url, name?, sha1?, sourceRef?, title?, alt?} → server downloads the file itself
  *                                             (cdn.sanity.io only) → {photo} or {duplicate: true}
+ *   POST /api/v1/albums/{slug}/cover          {sourceRef} → sets the album cover to the photo imported from that source
  * `sha1` (the file's own SHA-1) / `sourceRef` (an ID of the source, e.g. Sanity's asset hash — which
  * is NOT the file's SHA-1) let the server answer "already have it" before any bytes move. sourceRef
  * is stored with the photo, so resized imports are recognised on re-runs too.
@@ -153,6 +154,16 @@ function handle_api_write(string $path): never
                 'taken_at' => isset($input['takenAt']) ? substr((string) $input['takenAt'], 0, 10) : null,
             ]);
             json_response(['album' => api_album($album, true, false), 'created' => true], 201);
+        }
+        if (preg_match('#^/api/v1/albums/([a-z0-9-]+)/cover$#', $path, $m)) {
+            $album = find_album_by_slug($m[1]) ?? abort(404, 'Album not found');
+            $ref = strtolower(trim((string) (request_json()['sourceRef'] ?? '')));
+            $photo = $ref !== '' ? db_one('SELECT id FROM photos WHERE album_id = ? AND source_ref = ?', [$album['id'], $ref]) : null;
+            if (!$photo) {
+                abort(404, 'No photo with that sourceRef in this album');
+            }
+            set_album_cover($album, $photo['id']);
+            json_response(['ok' => true, 'photoId' => $photo['id']]);
         }
         if ($path === '/api/v1/uploads') {
             $input = request_json();

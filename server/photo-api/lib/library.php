@@ -212,7 +212,7 @@ function delete_photo(array $photo): void
  * Stores an uploaded file as a new photo in $album. The original is kept byte-for-byte;
  * only the dashboard thumbnail is rendered now, other sizes on first request.
  */
-function ingest_photo(array $album, string $tmpPath, string $originalName): array
+function ingest_photo(array $album, string $tmpPath, string $originalName, ?string $sourceRef = null): array
 {
     $info = @getimagesize($tmpPath);
     $mime = $info['mime'] ?? '';
@@ -245,6 +245,7 @@ function ingest_photo(array $album, string $tmpPath, string $originalName): arra
         'taken_at' => exif_date_to_iso($exif['dateTimeOriginal'] ?? null),
         'exif' => json_encode($exif, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
         'flickr_photo_id' => null,
+        'source_ref' => $sourceRef !== null && $sourceRef !== '' ? $sourceRef : null,
         'created_at' => now_iso(),
         'updated_at' => now_iso(),
     ];
@@ -318,7 +319,38 @@ function append_upload_chunk(array $upload, int $offset): int
     return $received;
 }
 
-function finish_upload(array $upload): array
+/** True when the album already has a file with this content hash. */
+function album_has_sha1(array $album, string $sha1): bool
+{
+    $sha1 = strtolower(trim($sha1));
+    return $sha1 !== '' && db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1]) !== null;
+}
+
+/**
+ * True when the album already has the photo imported from $ref (e.g. a Sanity asset hash).
+ * Photos imported before source refs existed are matched once by filename, and the ref is
+ * recorded on them so later runs match directly.
+ */
+function album_has_source(array $album, string $ref, string $name): bool
+{
+    $ref = strtolower(trim($ref));
+    if ($ref === '') {
+        return false;
+    }
+    if (db_one('SELECT id FROM photos WHERE album_id = ? AND source_ref = ?', [$album['id'], $ref])) {
+        return true;
+    }
+    $legacy = $name !== ''
+        ? db_one('SELECT id FROM photos WHERE album_id = ? AND source_ref IS NULL AND original_name = ? LIMIT 1', [$album['id'], basename($name)])
+        : null;
+    if (!$legacy) {
+        return false;
+    }
+    db_run('UPDATE photos SET source_ref = ? WHERE id = ?', [$ref, $legacy['id']]);
+    return true;
+}
+
+function finish_upload(array $upload, ?string $sourceRef = null): array
 {
     if ((int) $upload['received'] !== (int) $upload['size']) {
         throw new InvalidArgumentException('Upload incomplete.');
@@ -327,7 +359,7 @@ function finish_upload(array $upload): array
     $path = chunk_path($upload['id']);
     db_run('DELETE FROM uploads WHERE id = ?', [$upload['id']]);
     try {
-        return ingest_photo($album, $path, $upload['original_name']);
+        return ingest_photo($album, $path, $upload['original_name'], $sourceRef);
     } finally {
         @unlink($path);
     }

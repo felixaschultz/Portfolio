@@ -11,11 +11,14 @@ defined('PHOTO_API') || exit;
  *
  * Write API (migration scripts), `Authorization: Bearer <admin_api_key>`:
  *   POST /api/v1/albums                       {title, slug?, description?, takenAt?, visibility?} → existing album with that slug, or a new one
- *   POST /api/v1/uploads                      {album: slug, name, size, sha1?} → {uploadId, chunkSize} or {duplicate: true}
+ *   POST /api/v1/uploads                      {album: slug, name, size, sha1?, sourceRef?} → {uploadId, chunkSize} or {duplicate: true}
  *   POST /api/v1/uploads/{id}/chunk?offset=N  raw bytes
- *   POST /api/v1/uploads/{id}/finish          {title?, alt?} → {photo} or {duplicate: true}
- *   POST /api/v1/imports                      {album, url, name?, sha1?, title?, alt?} → server downloads the file itself
+ *   POST /api/v1/uploads/{id}/finish          {title?, alt?, sourceRef?} → {photo} or {duplicate: true}
+ *   POST /api/v1/imports                      {album, url, name?, sha1?, sourceRef?, title?, alt?} → server downloads the file itself
  *                                             (cdn.sanity.io only) → {photo} or {duplicate: true}
+ * `sha1` (the file's own SHA-1) / `sourceRef` (an ID of the source, e.g. Sanity's asset hash — which
+ * is NOT the file's SHA-1) let the server answer "already have it" before any bytes move. sourceRef
+ * is stored with the photo, so resized imports are recognised on re-runs too.
  */
 
 /** Hosts the import endpoint may download from — keeps it from being usable to fetch arbitrary URLs. */
@@ -154,8 +157,8 @@ function handle_api_write(string $path): never
         if ($path === '/api/v1/uploads') {
             $input = request_json();
             $album = find_album_by_slug((string) ($input['album'] ?? '')) ?? abort(404, 'Album not found');
-            $sha1 = strtolower((string) ($input['sha1'] ?? ''));
-            if ($sha1 !== '' && db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
+            $name = (string) ($input['name'] ?? '');
+            if (album_has_sha1($album, (string) ($input['sha1'] ?? '')) || album_has_source($album, (string) ($input['sourceRef'] ?? ''), $name)) {
                 json_response(['duplicate' => true]);
             }
             $id = start_upload($album, (string) ($input['name'] ?? 'photo'), (int) ($input['size'] ?? 0));
@@ -164,15 +167,14 @@ function handle_api_write(string $path): never
         if ($path === '/api/v1/imports') {
             $input = request_json();
             $album = find_album_by_slug((string) ($input['album'] ?? '')) ?? abort(404, 'Album not found');
-            $sha1 = strtolower((string) ($input['sha1'] ?? ''));
-            if ($sha1 !== '' && db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
+            $url = (string) ($input['url'] ?? '');
+            $name = (string) ($input['name'] ?? '') ?: basename((string) parse_url($url, PHP_URL_PATH));
+            if (album_has_sha1($album, (string) ($input['sha1'] ?? '')) || album_has_source($album, (string) ($input['sourceRef'] ?? ''), $name)) {
                 json_response(['duplicate' => true]);
             }
-            $url = (string) ($input['url'] ?? '');
             $tmp = download_to_temp($url);
             try {
-                $name = (string) ($input['name'] ?? '') ?: basename((string) parse_url($url, PHP_URL_PATH));
-                $photo = ingest_photo($album, $tmp, $name);
+                $photo = ingest_photo($album, $tmp, $name, isset($input['sourceRef']) ? strtolower((string) $input['sourceRef']) : null);
             } catch (InvalidArgumentException $e) {
                 if ($e->getMessage() === DUPLICATE_PHOTO_MESSAGE) {
                     json_response(['duplicate' => true]);
@@ -192,7 +194,7 @@ function handle_api_write(string $path): never
         if (preg_match('#^/api/v1/uploads/([a-f0-9]{24})/finish$#', $path, $m)) {
             $input = request_json();
             try {
-                $photo = finish_upload($uploadFrom($m[1]));
+                $photo = finish_upload($uploadFrom($m[1]), isset($input['sourceRef']) ? strtolower((string) $input['sourceRef']) : null);
             } catch (InvalidArgumentException $e) {
                 if ($e->getMessage() === DUPLICATE_PHOTO_MESSAGE) {
                     json_response(['duplicate' => true]);

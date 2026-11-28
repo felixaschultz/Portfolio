@@ -3,7 +3,8 @@
  *
  * Each Sanity gallery becomes a library album with the same slug, so the site then serves that
  * gallery's photos from the library (keeping its Sanity categories/featured/shop settings).
- * Safe to re-run: files already in the album are skipped by SHA-1 without being downloaded.
+ * Safe to re-run: the library remembers which Sanity asset each photo came from and skips those
+ * before downloading anything.
  *
  * By default the library server downloads each original straight from Sanity's CDN (server to
  * server — nothing passes through this machine). If the host can't make outgoing requests the
@@ -14,6 +15,8 @@
  *   npm run migrate:library -- --gallery faroe-islands   # one gallery (repeatable / comma-separated)
  *   npm run migrate:library -- --all                     # every gallery with Sanity-hosted images
  *   Options: --visibility private (default: public)  --concurrency 3  --relay
+ *            --max-size 3072 [--quality 88]   store a resized copy (long edge, px) instead of the
+ *                                             full original — via Sanity's CDN, so far less data moves
  *
  * Env: SANITY_PROJECT_ID, SANITY_DATASET, SANITY_API_TOKEN, PHOTO_API_URL, PHOTO_API_ADMIN_KEY
  */
@@ -23,8 +26,9 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@sanity/client";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Precedence: shell environment > .env.local > .env (dotenv never overwrites an already-set variable).
+config({ path: resolve(rootDir, ".env.local") });
 config({ path: resolve(rootDir, ".env") });
-config({ path: resolve(rootDir, ".env.local"), override: true });
 
 type LocalizedString = { en?: string; da?: string; de?: string };
 
@@ -68,7 +72,16 @@ const GALLERIES_QUERY = `*[_type == "gallery" && defined(slug.current) && !(_id 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
 function parseArgs(argv: string[]) {
-  const opts = { dryRun: false, all: false, relay: false, galleries: [] as string[], visibility: "public", concurrency: 3 };
+  const opts = {
+    dryRun: false,
+    all: false,
+    relay: false,
+    galleries: [] as string[],
+    visibility: "public",
+    concurrency: 3,
+    maxSize: 0,
+    quality: 88,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") opts.dryRun = true;
@@ -77,6 +90,8 @@ function parseArgs(argv: string[]) {
     else if (arg === "--gallery") opts.galleries.push(...(argv[++i] ?? "").split(",").filter(Boolean));
     else if (arg === "--visibility") opts.visibility = argv[++i] === "private" ? "private" : "public";
     else if (arg === "--concurrency") opts.concurrency = Math.max(1, Number(argv[++i]) || 3);
+    else if (arg === "--max-size") opts.maxSize = Math.max(0, Number(argv[++i]) || 0);
+    else if (arg === "--quality") opts.quality = Math.min(100, Math.max(40, Number(argv[++i]) || 88));
     else throw new Error(`Unknown option ${arg}`);
   }
   if (!opts.all && opts.galleries.length === 0 && !opts.dryRun) {
@@ -118,18 +133,33 @@ type CopyResult = "copied" | "skipped" | "failed";
 
 /** Turned off for the rest of the run if the library server can't download from Sanity itself. */
 let serverPull = true;
+/** Set from --max-size/--quality: fetch a resized copy from Sanity's image CDN instead of the original. */
+let resize: { maxSize: number; quality: number } | null = null;
+
+/** Sanity CDN transform (never upscales; keeps the source format). External URLs are used as-is. */
+function downloadUrl(image: SanityGalleryImage): string {
+  const source = imageSource(image)!;
+  if (!resize || !image.url) return source;
+  const { maxSize, quality } = resize;
+  return `${image.url}?w=${maxSize}&h=${maxSize}&fit=max&q=${quality}`;
+}
 
 async function copyImage(albumSlug: string, image: SanityGalleryImage): Promise<CopyResult> {
   const source = imageSource(image)!;
   const name = image.originalFilename || decodeURIComponent(source.split("/").pop()?.split("?")[0] ?? "") || `${image._key}.jpg`;
 
+  // Sanity's asset hash identifies the source (it is not the downloaded file's SHA-1, so it's only
+  // ever sent as sourceRef) — the library stores it, so re-runs skip even resized copies.
+  const sourceRef = image.sha1;
+  const url = downloadUrl(image);
+
   if (serverPull && image.url) {
     try {
       const result = await libraryPost<{ duplicate?: boolean }>("/api/v1/imports", {
         album: albumSlug,
-        url: image.url,
+        url,
         name,
-        sha1: image.sha1,
+        sourceRef,
         title: localized(image.caption),
         alt: image.alt ?? "",
       });
@@ -148,14 +178,14 @@ async function copyImage(albumSlug: string, image: SanityGalleryImage): Promise<
   }
   type Start = { uploadId?: string; chunkSize?: number; duplicate?: boolean };
   const startUpload = (size: number) =>
-    libraryPost<Start>("/api/v1/uploads", { album: albumSlug, name, size, sha1: image.sha1 });
+    libraryPost<Start>("/api/v1/uploads", { album: albumSlug, name, size, sourceRef });
   try {
-    // Sanity knows the file's SHA-1 and size, so the library can say "already have it"
-    // before anything is downloaded — re-runs only fetch what's missing.
-    let start: Start | null = image.sha1 && image.size ? await startUpload(image.size) : null;
+    // The library can say "already have it" by sourceRef before anything is downloaded.
+    let start: Start | null = sourceRef && image.size && !resize ? await startUpload(image.size) : null;
     if (start?.duplicate) return "skipped";
+    // Resized copies have an unknown size until downloaded; the start below still checks sourceRef first.
 
-    const res = await fetch(source);
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`download HTTP ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
 
@@ -169,6 +199,7 @@ async function copyImage(albumSlug: string, image: SanityGalleryImage): Promise<
       await libraryPost(`/api/v1/uploads/${uploadId}/chunk?offset=${offset}`, null, bytes.slice(offset, offset + chunkSize));
     }
     const finish = await libraryPost<{ duplicate?: boolean }>(`/api/v1/uploads/${uploadId}/finish`, {
+      sourceRef,
       title: localized(image.caption),
       alt: image.alt ?? "",
     });
@@ -199,6 +230,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   serverPull = !opts.relay;
+  resize = opts.maxSize > 0 ? { maxSize: opts.maxSize, quality: opts.quality } : null;
   const projectId = process.env.SANITY_PROJECT_ID;
   if (!projectId) throw new Error("SANITY_PROJECT_ID is not set.");
   if (!opts.dryRun && adminKey.length < 32) {
@@ -225,7 +257,10 @@ async function main() {
 
   const totalBytes = work.flatMap((w) => w.images).reduce((sum, img) => sum + (img.size ?? 0), 0);
   console.log(`${work.length} galleries with Sanity-hosted images · ${work.reduce((n, w) => n + w.images.length, 0)} images · ~${(totalBytes / 1024 ** 2).toFixed(0)} MB`);
-  console.log(`Target: ${libraryUrl} (new albums ${opts.visibility}, ${serverPull ? "server downloads from Sanity" : "relayed through this machine"})\n`);
+  console.log(
+    `Target: ${libraryUrl} (new albums ${opts.visibility}, ${serverPull ? "server downloads from Sanity" : "relayed through this machine"}, ` +
+      `${resize ? `resized to ${resize.maxSize}px q${resize.quality}` : "full originals"})\n`,
+  );
 
   if (opts.dryRun) {
     for (const { gallery, images } of work) {

@@ -53,6 +53,12 @@ const MIGRATIONS = [
             at INTEGER NOT NULL
         );
         SQL,
+    // Where an imported photo came from (e.g. the Sanity asset's SHA-1), so re-runs can skip it
+    // even when the stored file is a resized copy with a different hash.
+    2 => <<<SQL
+        ALTER TABLE photos ADD COLUMN source_ref TEXT;
+        CREATE INDEX photos_album_source ON photos(album_id, source_ref);
+        SQL,
 ];
 
 function db(): PDO

@@ -1,4 +1,4 @@
-import { useLoaderData } from "react-router";
+import { redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/$locale.photography.$slug";
 import { GalleryView } from "../components/GalleryView";
 import type { GalleryNavItem } from "../lib/galleries";
@@ -17,6 +17,10 @@ export async function loader({ params }: Route.LoaderArgs) {
   ]);
   if (!gallery) {
     throw new Response("Not Found", { status: 404 });
+  }
+  // e.g. a flickr-… URL whose album now lives in the photo library under its own slug
+  if (gallery.slug !== params.slug) {
+    throw redirect(`/${locale}/photography/${gallery.slug}`, 301);
   }
   const index = navGalleries.findIndex((g) => g.slug === gallery.slug);
   const toNav = (item: (typeof navGalleries)[number] | undefined): GalleryNavItem | null =>

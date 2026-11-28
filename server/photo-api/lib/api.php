@@ -8,7 +8,69 @@ defined('PHOTO_API') || exit;
  *   GET /api/v1/albums/{slug}    album + photos
  * Without a key only public albums are visible. With `Authorization: Bearer <api_key>`
  * (site preview mode) private albums are included, with signed image URLs.
+ *
+ * Write API (migration scripts), `Authorization: Bearer <admin_api_key>`:
+ *   POST /api/v1/albums                       {title, slug?, description?, takenAt?, visibility?} → existing album with that slug, or a new one
+ *   POST /api/v1/uploads                      {album: slug, name, size, sha1?} → {uploadId, chunkSize} or {duplicate: true}
+ *   POST /api/v1/uploads/{id}/chunk?offset=N  raw bytes
+ *   POST /api/v1/uploads/{id}/finish          {title?, alt?} → {photo} or {duplicate: true}
+ *   POST /api/v1/imports                      {album, url, name?, sha1?, title?, alt?} → server downloads the file itself
+ *                                             (cdn.sanity.io only) → {photo} or {duplicate: true}
  */
+
+/** Hosts the import endpoint may download from — keeps it from being usable to fetch arbitrary URLs. */
+const IMPORT_ALLOWED_HOSTS = ['cdn.sanity.io'];
+const IMPORT_MAX_BYTES = 300 * 1024 * 1024;
+
+/** Streams $url to a temp file under storage/chunks and returns its path. */
+function download_to_temp(string $url): string
+{
+    $parts = parse_url($url);
+    if (($parts['scheme'] ?? '') !== 'https' || !in_array($parts['host'] ?? '', IMPORT_ALLOWED_HOSTS, true)) {
+        throw new InvalidArgumentException('Only https://cdn.sanity.io URLs can be imported.');
+    }
+    $path = STORAGE_DIR . '/chunks/import-' . random_id(12) . '.part';
+    $out = fopen($path, 'wb');
+    @set_time_limit(300);
+    try {
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_FILE => $out,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 280,
+                CURLOPT_FAILONERROR => true,
+                CURLOPT_NOPROGRESS => false,
+                CURLOPT_XFERINFOFUNCTION => fn($ch, $total, $done) => $done > IMPORT_MAX_BYTES ? 1 : 0,
+            ]);
+            $ok = curl_exec($ch);
+            $error = curl_error($ch);
+            if (PHP_VERSION_ID < 80000) {
+                curl_close($ch);
+            }
+            if (!$ok) {
+                throw new RuntimeException("Download failed: $error");
+            }
+        } else {
+            $in = @fopen($url, 'rb', false, stream_context_create(['http' => ['timeout' => 280, 'follow_location' => 0]]));
+            if (!$in) {
+                throw new RuntimeException('Download failed (allow_url_fopen off and no curl?).');
+            }
+            $copied = stream_copy_to_stream($in, $out, IMPORT_MAX_BYTES + 1);
+            fclose($in);
+            if ($copied === false || $copied > IMPORT_MAX_BYTES) {
+                throw new RuntimeException('Download failed or file too large.');
+            }
+        }
+    } catch (Throwable $e) {
+        fclose($out);
+        @unlink($path);
+        throw $e;
+    }
+    fclose($out);
+    return $path;
+}
 
 function api_photo(array $photo, string $visibility, bool $authorized): array
 {
@@ -65,6 +127,93 @@ function api_headers(bool $authorized): array
     ];
 }
 
+function handle_api_write(string $path): never
+{
+    if (!admin_api_key_valid()) {
+        json_response(['error' => 'Write API disabled or invalid admin key'], 401);
+    }
+    $uploadFrom = function (string $id): array {
+        return db_one('SELECT * FROM uploads WHERE id = ?', [$id]) ?? abort(404, 'Upload not found');
+    };
+
+    try {
+        if ($path === '/api/v1/albums') {
+            $input = request_json();
+            $slug = slugify((string) ($input['slug'] ?? $input['title'] ?? ''));
+            $existing = find_album_by_slug($slug);
+            if ($existing) {
+                json_response(['album' => api_album($existing, true, false), 'created' => false]);
+            }
+            $album = create_album((string) ($input['title'] ?? ''), (string) ($input['visibility'] ?? 'private'), [
+                'slug' => $slug,
+                'description' => $input['description'] ?? '',
+                'taken_at' => isset($input['takenAt']) ? substr((string) $input['takenAt'], 0, 10) : null,
+            ]);
+            json_response(['album' => api_album($album, true, false), 'created' => true], 201);
+        }
+        if ($path === '/api/v1/uploads') {
+            $input = request_json();
+            $album = find_album_by_slug((string) ($input['album'] ?? '')) ?? abort(404, 'Album not found');
+            $sha1 = strtolower((string) ($input['sha1'] ?? ''));
+            if ($sha1 !== '' && db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
+                json_response(['duplicate' => true]);
+            }
+            $id = start_upload($album, (string) ($input['name'] ?? 'photo'), (int) ($input['size'] ?? 0));
+            json_response(['uploadId' => $id, 'chunkSize' => (int) config('chunk_size', 4 * 1024 * 1024)]);
+        }
+        if ($path === '/api/v1/imports') {
+            $input = request_json();
+            $album = find_album_by_slug((string) ($input['album'] ?? '')) ?? abort(404, 'Album not found');
+            $sha1 = strtolower((string) ($input['sha1'] ?? ''));
+            if ($sha1 !== '' && db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
+                json_response(['duplicate' => true]);
+            }
+            $url = (string) ($input['url'] ?? '');
+            $tmp = download_to_temp($url);
+            try {
+                $name = (string) ($input['name'] ?? '') ?: basename((string) parse_url($url, PHP_URL_PATH));
+                $photo = ingest_photo($album, $tmp, $name);
+            } catch (InvalidArgumentException $e) {
+                if ($e->getMessage() === DUPLICATE_PHOTO_MESSAGE) {
+                    json_response(['duplicate' => true]);
+                }
+                throw $e;
+            } finally {
+                @unlink($tmp);
+            }
+            if (isset($input['title']) || isset($input['alt'])) {
+                $photo = update_photo($photo, $input);
+            }
+            json_response(['photo' => $photo]);
+        }
+        if (preg_match('#^/api/v1/uploads/([a-f0-9]{24})/chunk$#', $path, $m)) {
+            json_response(['received' => append_upload_chunk($uploadFrom($m[1]), (int) ($_GET['offset'] ?? -1))]);
+        }
+        if (preg_match('#^/api/v1/uploads/([a-f0-9]{24})/finish$#', $path, $m)) {
+            $input = request_json();
+            try {
+                $photo = finish_upload($uploadFrom($m[1]));
+            } catch (InvalidArgumentException $e) {
+                if ($e->getMessage() === DUPLICATE_PHOTO_MESSAGE) {
+                    json_response(['duplicate' => true]);
+                }
+                throw $e;
+            }
+            if (isset($input['title']) || isset($input['alt'])) {
+                $photo = update_photo($photo, $input);
+            }
+            json_response(['photo' => $photo]);
+        }
+        json_response(['error' => 'Not found'], 404);
+    } catch (HttpError $e) {
+        json_response(['error' => $e->getMessage()], $e->getCode());
+    } catch (InvalidArgumentException $e) {
+        json_response(['error' => $e->getMessage()], 422);
+    } catch (RuntimeException $e) {
+        json_response(['error' => $e->getMessage()], 502);
+    }
+}
+
 function handle_api(string $path): never
 {
     if (request_method() === 'OPTIONS') {
@@ -73,6 +222,9 @@ function handle_api(string $path): never
         header('Access-Control-Allow-Methods: GET, OPTIONS');
         header('Access-Control-Allow-Headers: Authorization');
         exit;
+    }
+    if (request_method() === 'POST') {
+        handle_api_write($path);
     }
     if (request_method() !== 'GET') {
         json_response(['error' => 'Method not allowed'], 405);

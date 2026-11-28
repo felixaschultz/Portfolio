@@ -3,6 +3,7 @@ declare(strict_types=1);
 defined('PHOTO_API') || exit;
 
 const UPLOAD_STALE_SECONDS = 86400;
+const DUPLICATE_PHOTO_MESSAGE = 'Already in this album.';
 
 // ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -108,14 +109,23 @@ function normalize_date(?string $value): ?string
     return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $value : null;
 }
 
-function create_album(string $title, string $visibility = 'private'): array
+function create_album(string $title, string $visibility = 'private', array $extra = []): array
 {
     $title = trim($title) ?: 'Untitled album';
     $id = random_id();
     $now = now_iso();
     db_run(
-        'INSERT INTO albums (id, slug, title, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [$id, unique_slug($title), $title, $visibility === 'public' ? 'public' : 'private', $now, $now],
+        'INSERT INTO albums (id, slug, title, description, visibility, taken_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            $id,
+            unique_slug(trim((string) ($extra['slug'] ?? '')) ?: $title),
+            $title,
+            trim((string) ($extra['description'] ?? '')),
+            $visibility === 'public' ? 'public' : 'private',
+            normalize_date($extra['taken_at'] ?? null),
+            $now,
+            $now,
+        ],
     );
     return find_album($id);
 }
@@ -211,7 +221,7 @@ function ingest_photo(array $album, string $tmpPath, string $originalName): arra
     }
     $sha1 = sha1_file($tmpPath);
     if (db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
-        throw new InvalidArgumentException('Already in this album.');
+        throw new InvalidArgumentException(DUPLICATE_PHOTO_MESSAGE);
     }
 
     $exif = read_exif($tmpPath, $mime);

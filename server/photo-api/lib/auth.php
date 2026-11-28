@@ -105,6 +105,14 @@ function create_admin(string $email, string $password): void
     set_setting('admin_password_hash', password_hash($password, PASSWORD_DEFAULT));
 }
 
+/** True when the request carries the write key (and writes over the API are enabled). */
+function admin_api_key_valid(): bool
+{
+    $expected = (string) config('admin_api_key', '');
+    $token = bearer_token();
+    return strlen($expected) >= 32 && $token !== null && hash_equals($expected, $token);
+}
+
 /** True when the request carries the site's API key. */
 function api_key_valid(): bool
 {

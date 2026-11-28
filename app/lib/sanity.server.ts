@@ -427,9 +427,15 @@ async function mapGalleryToListItem(
 async function mapGalleryToDetail(
   gallery: GalleryDocument,
   locale: Locale,
+  /** Photos from a matching library album — preferred over the gallery's Flickr/Sanity images. */
+  libraryImages?: GalleryImageItem[],
 ): Promise<GalleryDetail | null> {
   const list = await mapGalleryToListItem(gallery, [1200, 1800, 2400], { fit: "16x9" });
   if (!list) return null;
+  if (libraryImages?.length) {
+    const shopUrl = resolvePublicGalleryShopUrl(gallery);
+    return { ...list, imageCount: libraryImages.length, images: libraryImages, ...(shopUrl ? { shopUrl } : {}) };
+  }
   const {
     photoSrcSet,
     photoBlurPlaceholder,
@@ -537,7 +543,7 @@ export async function fetchPublishedGalleryCategories(): Promise<GalleryCategory
 export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
   const { COVER_WIDTHS_OVERVIEW } = await import("./image.server");
   const { fetchFlickrAlbums, flickrAlbumToListItem } = flickrLib;
-  const { fetchLibraryAlbums, libraryAlbumToListItem } = photoLibrary;
+  const { fetchLibraryAlbums, libraryAlbumToListItem, createLibraryMatcher } = photoLibrary;
 
   const [galleries, flickrAlbums, metaMap, libraryAlbums] = await Promise.all([
     fetchGalleries(),
@@ -551,8 +557,10 @@ export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
   ).filter((g): g is GalleryListItem => g !== null);
 
   const claimedAlbumIds = new Set(galleries.map((g) => g.flickrAlbumId).filter(Boolean));
+  const matchLibrary = createLibraryMatcher(libraryAlbums);
   const flickrItems = flickrAlbums
-    .filter((a) => !claimedAlbumIds.has(a.id))
+    // A library album with the same title replaces the Flickr copy.
+    .filter((a) => !claimedAlbumIds.has(a.id) && !matchLibrary(a.title))
     .map((a) => {
       const item = flickrAlbumToListItem(a);
       const meta = metaMap.get(a.id);
@@ -585,7 +593,7 @@ export async function fetchGalleryNavList(): Promise<GalleryNavItem[]> {
   if (!client) return [];
 
   const { fetchFlickrAlbums, flickrAlbumToNavItem, albumSortDate } = flickrLib;
-  const { fetchLibraryAlbums, libraryAlbumToNavItem, libraryAlbumDate } = photoLibrary;
+  const { fetchLibraryAlbums, libraryAlbumToNavItem, libraryAlbumDate, createLibraryMatcher } = photoLibrary;
 
   try {
     const [rawRows, flickrAlbums, libraryAlbums]: [
@@ -633,13 +641,14 @@ export async function fetchGalleryNavList(): Promise<GalleryNavItem[]> {
     }
 
     const claimedAlbumIds = new Set(rows.map((r) => r.flickrAlbumId).filter(Boolean));
+    const matchLibrary = createLibraryMatcher(libraryAlbums);
     const sanityDateBySlug = new Map(rows.map((r) => [r.slug, r.takenAt ?? ""]));
 
     type Dated = { item: GalleryNavItem; date: string };
     const dated: Dated[] = [
       ...sanityItems.map((item) => ({ item, date: sanityDateBySlug.get(item.slug) ?? "" })),
       ...flickrAlbums
-        .filter((a) => !claimedAlbumIds.has(a.id))
+        .filter((a) => !claimedAlbumIds.has(a.id) && !matchLibrary(a.title))
         .map((a) => ({ item: flickrAlbumToNavItem(a), date: albumSortDate(a) })),
       ...libraryAlbums
         .filter((a) => !seenSlugs.has(a.slug))
@@ -720,9 +729,20 @@ export async function fetchGalleryDetailBySlug(
   slug: string,
   locale: Locale,
 ): Promise<GalleryDetail | null> {
-  const { albumIdFromSlug, fetchFlickrAlbumDetail } = flickrLib;
+  const { albumIdFromSlug, fetchFlickrAlbumDetail, fetchFlickrAlbums } = flickrLib;
+  const { fetchLibraryAlbums, fetchLibraryGalleryDetail, fetchLibraryAlbumImages, createLibraryMatcher } = photoLibrary;
+  const matchLibrary = createLibraryMatcher(await fetchLibraryAlbums());
+
   const flickrAlbumId = albumIdFromSlug(slug);
   if (flickrAlbumId) {
+    // Migrated to the library? Serve that album (the route redirects to its slug).
+    const flickrAlbum = (await fetchFlickrAlbums()).find((a) => a.id === flickrAlbumId);
+    const libraryAlbum = flickrAlbum ? matchLibrary(flickrAlbum.title) : undefined;
+    if (libraryAlbum) {
+      const libraryDetail = await fetchLibraryGalleryDetail(libraryAlbum.slug);
+      if (libraryDetail) return libraryDetail;
+    }
+
     const [detail, metaMap] = await Promise.all([
       fetchFlickrAlbumDetail(flickrAlbumId, locale),
       fetchFlickrAlbumMeta(),
@@ -741,9 +761,12 @@ export async function fetchGalleryDetailBySlug(
   }
 
   const gallery = await fetchGalleryBySlug(slug);
-  if (gallery) return mapGalleryToDetail(gallery, locale);
+  if (gallery) {
+    const libraryAlbum = matchLibrary(gallery.slug);
+    const libraryImages = libraryAlbum ? await fetchLibraryAlbumImages(libraryAlbum.slug) : undefined;
+    return mapGalleryToDetail(gallery, locale, libraryImages);
+  }
 
-  const { fetchLibraryGalleryDetail } = photoLibrary;
   return fetchLibraryGalleryDetail(slug);
 }
 
@@ -751,7 +774,7 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
   const imageLib = await import("./image.server");
   const { photoSrcSet, photoBlurPlaceholder, toSanityImageSource, externalPhotoSrcSet, externalPhotoBlurPlaceholder } = imageLib;
   const { fetchFlickrAlbumPhotos, fetchFlickrAlbums, flickrAlbumSlug } = flickrLib;
-  const { fetchLibraryAlbums, fetchLibraryAlbumImages } = photoLibrary;
+  const { fetchLibraryAlbums, fetchLibraryAlbumImages, createLibraryMatcher } = photoLibrary;
 
   const [galleries, flickrAlbums, libraryAlbums] = await Promise.all([
     fetchGalleries(),
@@ -760,15 +783,25 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
   ]);
   const photos: PortfolioPhotoItem[] = [];
 
-  const sanitySlugs = new Set(galleries.map((g) => g.slug).filter(Boolean));
-  const libraryAlbumImages = await Promise.all(
-    libraryAlbums
-      .filter((album) => !sanitySlugs.has(album.slug))
-      .map(async (album) => ({ album, images: await fetchLibraryAlbumImages(album.slug) })),
+  // Library albums matching a Sanity gallery are listed under that gallery below.
+  const matchLibrary = createLibraryMatcher(libraryAlbums);
+  const imagesByLibrarySlug = new Map(
+    await Promise.all(
+      libraryAlbums.map(async (album) => [album.slug, await fetchLibraryAlbumImages(album.slug)] as const),
+    ),
   );
-  for (const { album, images } of libraryAlbumImages) {
+  const libraryForGallery = new Map(
+    galleries.flatMap((g) => {
+      const album = g.slug ? matchLibrary(g.slug) : undefined;
+      return album ? [[g.slug, album] as const] : [];
+    }),
+  );
+  const libraryUsedByGallery = new Set([...libraryForGallery.values()].map((a) => a.slug));
+
+  for (const album of libraryAlbums) {
+    if (libraryUsedByGallery.has(album.slug)) continue;
     const galleryTitle = { en: album.title, da: album.title, de: album.title };
-    for (const item of images) {
+    for (const item of imagesByLibrarySlug.get(album.slug) ?? []) {
       photos.push({ ...item, gallerySlug: album.slug, galleryTitle });
     }
   }
@@ -776,7 +809,7 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
   const claimedAlbumIds = new Set(galleries.map((g) => g.flickrAlbumId).filter(Boolean));
 
   for (const album of flickrAlbums) {
-    if (claimedAlbumIds.has(album.id)) continue;
+    if (claimedAlbumIds.has(album.id) || matchLibrary(album.title)) continue;
     const flickrItems = await fetchFlickrAlbumPhotos(album.id);
     const galleryTitle = { en: album.title, da: album.title, de: album.title };
     for (const item of flickrItems) {
@@ -786,6 +819,14 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
 
   for (const gallery of galleries) {
     if (!gallery.slug) continue;
+
+    const libraryAlbum = libraryForGallery.get(gallery.slug);
+    if (libraryAlbum) {
+      for (const item of imagesByLibrarySlug.get(libraryAlbum.slug) ?? []) {
+        photos.push({ ...item, gallerySlug: gallery.slug, galleryTitle: gallery.title, galleryTags: gallery.tags });
+      }
+      continue;
+    }
 
     if (gallery.flickrAlbumId) {
       const flickrItems = await fetchFlickrAlbumPhotos(gallery.flickrAlbumId);

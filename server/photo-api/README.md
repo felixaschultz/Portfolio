@@ -51,6 +51,18 @@ albums are included, image URLs are signed (valid 24–48 h, stable per day) and
 a signed `originalUrl`. Photo fields: `id, width, height, title, alt, takenAt, exif, src, srcSet,
 fullSrc, fullSrcSet, jpgSrc, blurSrc, originalUrl`.
 
+### Write API (migrations)
+
+Enabled only when `admin_api_key` is set in `config.php`; send it as `Authorization: Bearer <admin_api_key>`.
+Used by `npm run migrate:library` in the portfolio repo to copy Sanity galleries into the library.
+
+```
+POST /api/v1/albums                        {title, slug?, description?, takenAt?, visibility?}  → existing album with that slug, or a new one
+POST /api/v1/uploads                       {album, name, size, sha1?}  → {uploadId, chunkSize} | {duplicate: true}
+POST /api/v1/uploads/{id}/chunk?offset=N   raw bytes
+POST /api/v1/uploads/{id}/finish           {title?, alt?}  → {photo} | {duplicate: true}
+```
+
 ## Local development
 
 ```

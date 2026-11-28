@@ -13,6 +13,10 @@ return [
     // Bearer key the portfolio site uses to read private albums via the API.
     'api_key' => '',
 
+    // Bearer key for the write API (migration scripts). Leave empty to disable writes over the API.
+    // Keep it separate from api_key: the site only ever needs read access.
+    'admin_api_key' => '',
+
     // One-time token for /setup?token=… (creating the admin login). Clear it after setup if you like.
     'setup_token' => '',
 

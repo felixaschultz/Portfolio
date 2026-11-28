@@ -97,6 +97,38 @@ async function fetchLibraryAlbumDetail(slug: string): Promise<LibraryAlbumDetail
   return data?.album ?? null;
 }
 
+// ── Matching galleries from other sources ────────────────────────────────────
+
+/** Same rules as the library's slugify(), so "Faroe Islands 2024" and its slug compare equal. */
+export function libraryMatchKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/æ/g, "ae").replace(/ø/g, "oe").replace(/å/g, "aa").replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Finds the library album that duplicates a gallery from Sanity/Flickr (by slug or title).
+ * The library is the preferred source while galleries are being migrated to it.
+ */
+export function createLibraryMatcher(albums: LibraryAlbum[]) {
+  const byKey = new Map<string, LibraryAlbum>();
+  for (const album of albums) {
+    byKey.set(album.slug, album);
+    byKey.set(libraryMatchKey(album.title), album);
+  }
+  return (...candidates: (string | undefined)[]): LibraryAlbum | undefined => {
+    for (const candidate of candidates) {
+      const match = candidate ? byKey.get(libraryMatchKey(candidate)) : undefined;
+      if (match) return match;
+    }
+    return undefined;
+  };
+}
+
 // ── Mapping to the site's gallery shapes ─────────────────────────────────────
 
 /** YYYY-MM-DD, matching how Sanity and Flickr galleries are dated and sorted. */

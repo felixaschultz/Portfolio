@@ -228,6 +228,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
+  if (typeof fetch !== "function") {
+    throw new Error(`Node ${process.versions.node} is too old (no fetch) — run \`nvm use\` (the repo pins Node 22) and try again.`);
+  }
   const opts = parseArgs(process.argv.slice(2));
   serverPull = !opts.relay;
   resize = opts.maxSize > 0 ? { maxSize: opts.maxSize, quality: opts.quality } : null;

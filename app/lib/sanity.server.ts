@@ -28,6 +28,7 @@ import {
   toSanityImageSource,
 } from "./image.server";
 import type { Project } from "./projects";
+import { isPreviewMode } from "./preview.server";
 
 const projectId = process.env.SANITY_PROJECT_ID;
 const dataset = process.env.SANITY_DATASET ?? "production";
@@ -41,8 +42,23 @@ export function isSanityConfigured(): boolean {
 /** Public site reads — never include draft or version-only documents. */
 const PUBLIC_PERSPECTIVE = "published" as const;
 
+/** Site preview mode (Studio "Preview on site"): drafts overlay published docs. Needs SANITY_API_TOKEN. */
+function getSanityPreviewClient(): SanityClient | null {
+  if (!isSanityConfigured() || !token || !isPreviewMode()) return null;
+  return createClient({
+    projectId: projectId!,
+    dataset,
+    apiVersion,
+    token,
+    useCdn: false,
+    perspective: "previewDrafts",
+  });
+}
+
 export function getSanityClient(): SanityClient | null {
   if (!isSanityConfigured()) return null;
+  const previewClient = getSanityPreviewClient();
+  if (previewClient) return previewClient;
   return createClient({
     projectId: projectId!,
     dataset,
@@ -56,6 +72,8 @@ export function getSanityClient(): SanityClient | null {
 /** Published content, API not CDN — for singletons that must reflect recent Studio publishes. */
 function getSanityLivePublishedClient(): SanityClient | null {
   if (!isSanityConfigured()) return null;
+  const previewClient = getSanityPreviewClient();
+  if (previewClient) return previewClient;
   return createClient({
     projectId: projectId!,
     dataset,
@@ -514,11 +532,13 @@ export async function fetchPublishedGalleryCategories(): Promise<GalleryCategory
 export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
   const { COVER_WIDTHS_OVERVIEW } = await import("./image.server");
   const { fetchFlickrAlbums, flickrAlbumToListItem } = await import("./flickr.server");
+  const { fetchLibraryAlbums, libraryAlbumToListItem } = await import("./photo-library.server");
 
-  const [galleries, flickrAlbums, metaMap] = await Promise.all([
+  const [galleries, flickrAlbums, metaMap, libraryAlbums] = await Promise.all([
     fetchGalleries(),
     fetchFlickrAlbums(),
     fetchFlickrAlbumMeta(),
+    fetchLibraryAlbums(),
   ]);
 
   const sanityItems = (
@@ -542,7 +562,11 @@ export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
       };
     });
 
-  return [...sanityItems, ...flickrItems].sort((a, b) => {
+  // Sanity galleries win slug collisions (their detail page is resolved first).
+  const takenSlugs = new Set(sanityItems.map((g) => g.slug));
+  const libraryItems = libraryAlbums.filter((a) => !takenSlugs.has(a.slug)).map(libraryAlbumToListItem);
+
+  return [...sanityItems, ...flickrItems, ...libraryItems].sort((a, b) => {
     if (!a.takenAt && !b.takenAt) return 0;
     if (!a.takenAt) return 1;
     if (!b.takenAt) return -1;
@@ -556,10 +580,14 @@ export async function fetchGalleryNavList(): Promise<GalleryNavItem[]> {
   if (!client) return [];
 
   const { fetchFlickrAlbums, flickrAlbumToNavItem, albumSortDate } = await import("./flickr.server");
+  const { fetchLibraryAlbums, libraryAlbumToNavItem, libraryAlbumDate } = await import("./photo-library.server");
 
   try {
-    const [rawRows, flickrAlbums]: [GalleryNavQueryRow[], Awaited<ReturnType<typeof fetchFlickrAlbums>>] =
-      await Promise.all([client.fetch(GALLERY_NAV_QUERY), fetchFlickrAlbums()]);
+    const [rawRows, flickrAlbums, libraryAlbums]: [
+      GalleryNavQueryRow[],
+      Awaited<ReturnType<typeof fetchFlickrAlbums>>,
+      Awaited<ReturnType<typeof fetchLibraryAlbums>>,
+    ] = await Promise.all([client.fetch(GALLERY_NAV_QUERY), fetchFlickrAlbums(), fetchLibraryAlbums()]);
 
     const seenSlugs = new Set<string>();
     const rows = rawRows.filter((r) => {
@@ -608,6 +636,9 @@ export async function fetchGalleryNavList(): Promise<GalleryNavItem[]> {
       ...flickrAlbums
         .filter((a) => !claimedAlbumIds.has(a.id))
         .map((a) => ({ item: flickrAlbumToNavItem(a), date: albumSortDate(a) })),
+      ...libraryAlbums
+        .filter((a) => !seenSlugs.has(a.slug))
+        .map((a) => ({ item: libraryAlbumToNavItem(a), date: libraryAlbumDate(a) })),
     ];
 
     return dated
@@ -705,8 +736,10 @@ export async function fetchGalleryDetailBySlug(
   }
 
   const gallery = await fetchGalleryBySlug(slug);
-  if (!gallery) return null;
-  return mapGalleryToDetail(gallery, locale);
+  if (gallery) return mapGalleryToDetail(gallery, locale);
+
+  const { fetchLibraryGalleryDetail } = await import("./photo-library.server");
+  return fetchLibraryGalleryDetail(slug);
 }
 
 export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioPhotoItem[]> {
@@ -716,9 +749,27 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
   ]);
   const { photoSrcSet, photoBlurPlaceholder, toSanityImageSource, externalPhotoSrcSet, externalPhotoBlurPlaceholder } = imageLib;
   const { fetchFlickrAlbumPhotos, fetchFlickrAlbums, flickrAlbumSlug } = flickrLib;
+  const { fetchLibraryAlbums, fetchLibraryAlbumImages } = await import("./photo-library.server");
 
-  const [galleries, flickrAlbums] = await Promise.all([fetchGalleries(), fetchFlickrAlbums()]);
+  const [galleries, flickrAlbums, libraryAlbums] = await Promise.all([
+    fetchGalleries(),
+    fetchFlickrAlbums(),
+    fetchLibraryAlbums(),
+  ]);
   const photos: PortfolioPhotoItem[] = [];
+
+  const sanitySlugs = new Set(galleries.map((g) => g.slug).filter(Boolean));
+  const libraryAlbumImages = await Promise.all(
+    libraryAlbums
+      .filter((album) => !sanitySlugs.has(album.slug))
+      .map(async (album) => ({ album, images: await fetchLibraryAlbumImages(album.slug) })),
+  );
+  for (const { album, images } of libraryAlbumImages) {
+    const galleryTitle = { en: album.title, da: album.title, de: album.title };
+    for (const item of images) {
+      photos.push({ ...item, gallerySlug: album.slug, galleryTitle });
+    }
+  }
 
   const claimedAlbumIds = new Set(galleries.map((g) => g.flickrAlbumId).filter(Boolean));
 

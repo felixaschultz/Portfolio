@@ -3,6 +3,7 @@ import type { Locale } from "../lib/i18n";
 import { localesForSitemap } from "../lib/site-domains";
 import { getProjects } from "../lib/projects.server";
 import { fetchGalleries } from "../lib/sanity.server";
+import { fetchLibraryAlbums, type LibraryAlbum } from "../lib/photo-library.server";
 import { pageUrlForSite, resolveSiteUrl } from "../lib/seo";
 
 type SitemapEntry = {
@@ -16,6 +17,7 @@ function entriesForLocale(
   locale: Locale,
   projects: Awaited<ReturnType<typeof getProjects>>,
   galleries: Awaited<ReturnType<typeof fetchGalleries>>,
+  libraryAlbums: LibraryAlbum[],
 ): SitemapEntry[] {
   const list: SitemapEntry[] = [
     { loc: pageUrlForSite(siteUrl, locale, ""), changefreq: "weekly", priority: "1.0" },
@@ -34,10 +36,20 @@ function entriesForLocale(
       priority: "0.8",
     });
   }
+  const gallerySlugs = new Set<string>();
   for (const gallery of galleries) {
     if (!gallery.slug) continue;
+    gallerySlugs.add(gallery.slug);
     list.push({
       loc: pageUrlForSite(siteUrl, locale, `/photography/${gallery.slug}`),
+      changefreq: "monthly",
+      priority: "0.7",
+    });
+  }
+  for (const album of libraryAlbums) {
+    if (gallerySlugs.has(album.slug)) continue;
+    list.push({
+      loc: pageUrlForSite(siteUrl, locale, `/photography/${album.slug}`),
       changefreq: "monthly",
       priority: "0.7",
     });
@@ -49,10 +61,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const siteUrl = resolveSiteUrl(request);
   const projects = await getProjects();
-  const galleries = await fetchGalleries();
+  const [galleries, libraryAlbums] = await Promise.all([fetchGalleries(), fetchLibraryAlbums()]);
   const locales = localesForSitemap(url.hostname);
   const all = locales.flatMap((locale) =>
-    entriesForLocale(siteUrl, locale, projects, galleries),
+    entriesForLocale(siteUrl, locale, projects, galleries, libraryAlbums),
   );
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>

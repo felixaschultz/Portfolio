@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Card, Flex, Grid, Spinner, Stack, Text } from "@sanity/ui";
-import type { StringInputProps } from "sanity";
+import { useClient, type StringInputProps } from "sanity";
 import { fetchAlbumPhotos, type FlickrPhoto } from "../lib/flickr";
 
 function PhotoThumb({ photo }: { photo: FlickrPhoto }) {
@@ -26,6 +26,7 @@ function PhotoThumb({ photo }: { photo: FlickrPhoto }) {
 
 export function FlickrAlbumIdInput(props: StringInputProps) {
   const albumId = props.value?.trim() ?? "";
+  const client = useClient({ apiVersion: "2024-05-16" });
   const [photos, setPhotos] = useState<FlickrPhoto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +39,11 @@ export function FlickrAlbumIdInput(props: StringInputProps) {
     }
     setLoading(true);
     setError(null);
-    fetchAlbumPhotos(albumId)
+    fetchAlbumPhotos(albumId, client)
       .then((items) => setPhotos(items.slice(0, 12)))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load photos"))
       .finally(() => setLoading(false));
-  }, [albumId]);
+  }, [albumId, client]);
 
   return (
     <Stack space={3}>

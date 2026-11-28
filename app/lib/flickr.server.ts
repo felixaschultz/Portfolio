@@ -1,5 +1,7 @@
 import type { GalleryDetail, GalleryImageItem, GalleryListItem, GalleryNavItem } from "./galleries";
 import type { Locale } from "./i18n";
+import { flickrOwnerCredentials, signFlickrUrl } from "./flickr-oauth.server";
+import { isPreviewMode } from "./preview.server";
 
 const FLICKR_API_BASE = "https://www.flickr.com/services/rest/";
 const PHOTO_EXTRAS = "url_s,url_n,url_z,url_c,url_b,url_h,url_k";
@@ -8,9 +10,12 @@ const PRIMARY_PHOTO_EXTRAS = "url_b,url_h,url_k,date_taken";
 
 // ── Raw API types ─────────────────────────────────────────────────────────────
 
-type FlickrPhotoRaw = {
+export type FlickrPhotoRaw = {
   id: string;
   title: string;
+  server?: string;
+  secret?: string;
+  ispublic?: number;
   url_s?: string;
   url_n?: string; width_n?: number; height_n?: number;
   url_z?: string; width_z?: number; height_z?: number;
@@ -107,15 +112,26 @@ export function flickrStaticUrl(server: string, photoId: string, secret: string,
   return staticUrl(server, photoId, secret, size);
 }
 
-// ── Studio photo picker type ──────────────────────────────────────────────────
+// ── Requests ──────────────────────────────────────────────────────────────────
 
-export type FlickrPhotoForStudio = {
-  id: string;
-  server: string;
-  secret: string;
-  title: string;
-  thumbUrl: string;
+export type FlickrFetchOptions = {
+  /**
+   * Sign the request as the account owner so private albums/photos are included.
+   * Defaults to on in site preview mode only — public pages must never see private content.
+   */
+  signed?: boolean;
 };
+
+function wantsSigned(options?: FlickrFetchOptions): boolean {
+  return options?.signed ?? isPreviewMode();
+}
+
+/** Falls back to an unsigned (public-only) request when OAuth isn't configured. */
+function flickrGet(url: URL, signed: boolean): Promise<Response> {
+  const creds = signed ? flickrOwnerCredentials() : null;
+  if (signed && !creds) console.warn("[flickr] FLICKR_OAUTH_TOKEN/SECRET not set — private content unavailable");
+  return fetch((creds ? signFlickrUrl(url, creds) : url).toString());
+}
 
 /** Chronological sort key for an album — the primary photo's taken date where Flickr provides one, else the album's creation date. */
 export function albumSortDate(album: FlickrAlbumMeta): string {
@@ -193,19 +209,22 @@ export function flickrAlbumToNavItem(album: FlickrAlbumMeta): GalleryNavItem {
  * Flickr request instead of each firing their own `photosets.getList` call.
  */
 const ALBUMS_CACHE_TTL_MS = 10_000;
-let albumsCache: { promise: Promise<FlickrAlbumMeta[]>; expiresAt: number } | null = null;
+/** Keyed by signed/unsigned so private albums never leak into public responses. */
+const albumsCache = new Map<boolean, { promise: Promise<FlickrAlbumMeta[]>; expiresAt: number }>();
 
-export function fetchFlickrAlbums(): Promise<FlickrAlbumMeta[]> {
+export function fetchFlickrAlbums(options?: FlickrFetchOptions): Promise<FlickrAlbumMeta[]> {
+  const signed = wantsSigned(options);
   const now = Date.now();
-  if (albumsCache && albumsCache.expiresAt > now) {
-    return albumsCache.promise;
+  const cached = albumsCache.get(signed);
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
   }
-  const promise = loadFlickrAlbums();
-  albumsCache = { promise, expiresAt: now + ALBUMS_CACHE_TTL_MS };
+  const promise = loadFlickrAlbums(signed);
+  albumsCache.set(signed, { promise, expiresAt: now + ALBUMS_CACHE_TTL_MS });
   return promise;
 }
 
-async function loadFlickrAlbums(): Promise<FlickrAlbumMeta[]> {
+async function loadFlickrAlbums(signed: boolean): Promise<FlickrAlbumMeta[]> {
   const apiKey = process.env.FLICKR_API_KEY;
   const userId = process.env.FLICKR_USER_ID;
   if (!apiKey || !userId) return [];
@@ -225,7 +244,7 @@ async function loadFlickrAlbums(): Promise<FlickrAlbumMeta[]> {
       url.searchParams.set("page", String(page));
       url.searchParams.set("primary_photo_extras", PRIMARY_PHOTO_EXTRAS);
 
-      const res = await fetch(url.toString());
+      const res = await flickrGet(url, signed);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const data = (await res.json()) as FlickrPhotosetListResponse;
@@ -259,7 +278,7 @@ async function loadFlickrAlbums(): Promise<FlickrAlbumMeta[]> {
 
 // ── Fetch info for a single album ─────────────────────────────────────────────
 
-async function fetchFlickrAlbumInfo(albumId: string): Promise<FlickrAlbumMeta | null> {
+async function fetchFlickrAlbumInfo(albumId: string, options?: FlickrFetchOptions): Promise<FlickrAlbumMeta | null> {
   const apiKey = process.env.FLICKR_API_KEY;
   const userId = process.env.FLICKR_USER_ID;
   if (!apiKey) return null;
@@ -274,7 +293,7 @@ async function fetchFlickrAlbumInfo(albumId: string): Promise<FlickrAlbumMeta | 
   url.searchParams.set("primary_photo_extras", PRIMARY_PHOTO_EXTRAS);
 
   try {
-    const res = await fetch(url.toString());
+    const res = await flickrGet(url, wantsSigned(options));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as FlickrPhotosetInfoResponse;
     if (data.stat !== "ok" || !data.photoset) throw new Error(data.message ?? data.stat);
@@ -339,7 +358,8 @@ function mapFlickrPhoto(photo: FlickrPhotoRaw): GalleryImageItem | null {
 
 // ── Fetch photos from an album ────────────────────────────────────────────────
 
-export async function fetchFlickrAlbumPhotos(albumId: string): Promise<GalleryImageItem[]> {
+/** Raw Flickr photo rows (with every size URL) — also served to Studio pickers as-is. */
+export async function fetchFlickrAlbumPhotosRaw(albumId: string, options?: FlickrFetchOptions): Promise<FlickrPhotoRaw[]> {
   const apiKey = process.env.FLICKR_API_KEY;
   const userId = process.env.FLICKR_USER_ID;
   if (!apiKey) {
@@ -358,20 +378,24 @@ export async function fetchFlickrAlbumPhotos(albumId: string): Promise<GalleryIm
   url.searchParams.set("per_page", "500");
 
   try {
-    const res = await fetch(url.toString());
+    const res = await flickrGet(url, wantsSigned(options));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data = (await res.json()) as FlickrPhotosResponse;
     if (data.stat !== "ok" || !data.photoset) throw new Error(data.message ?? data.stat);
-
-    return data.photoset.photo.flatMap((p) => {
-      const item = mapFlickrPhoto(p);
-      return item ? [item] : [];
-    });
+    return data.photoset.photo;
   } catch (err) {
     console.error(`[flickr] fetchFlickrAlbumPhotos(${albumId}) failed:`, err);
     return [];
   }
+}
+
+export async function fetchFlickrAlbumPhotos(albumId: string, options?: FlickrFetchOptions): Promise<GalleryImageItem[]> {
+  const photos = await fetchFlickrAlbumPhotosRaw(albumId, options);
+  return photos.flatMap((p) => {
+    const item = mapFlickrPhoto(p);
+    return item ? [item] : [];
+  });
 }
 
 // ── Build a full GalleryDetail for a standalone Flickr album ──────────────────
@@ -389,47 +413,4 @@ export async function fetchFlickrAlbumDetail(albumId: string, _locale: Locale): 
   if (!albumMeta) return null;
 
   return { ...flickrAlbumToListItem(albumMeta), images, flickrAlbumUrl: flickrAlbumUrl(albumId) };
-}
-
-// ── Fetch photos for Studio picker (returns id/server/secret for storage) ────
-
-export async function fetchFlickrAlbumPhotosForStudio(albumId: string): Promise<FlickrPhotoForStudio[]> {
-  const apiKey = process.env.FLICKR_API_KEY;
-  const userId = process.env.FLICKR_USER_ID;
-  if (!apiKey) {
-    console.warn("[flickr] FLICKR_API_KEY is not set");
-    return [];
-  }
-
-  const url = new URL(FLICKR_API_BASE);
-  url.searchParams.set("method", "flickr.photosets.getPhotos");
-  url.searchParams.set("api_key", apiKey);
-  url.searchParams.set("photoset_id", albumId);
-  if (userId) url.searchParams.set("user_id", userId);
-  url.searchParams.set("extras", "url_q,url_n");
-  url.searchParams.set("format", "json");
-  url.searchParams.set("nojsoncallback", "1");
-  url.searchParams.set("per_page", "500");
-
-  try {
-    const res = await fetch(url.toString());
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as {
-      stat: string;
-      photoset?: { photo: Array<{ id: string; server: string; secret: string; title: string; url_q?: string; url_n?: string }> };
-      message?: string;
-    };
-    if (data.stat !== "ok" || !data.photoset) throw new Error(data.message ?? data.stat);
-
-    return data.photoset.photo.map((p) => ({
-      id: p.id,
-      server: p.server,
-      secret: p.secret,
-      title: p.title,
-      thumbUrl: p.url_q ?? staticUrl(p.server, p.id, p.secret, "q"),
-    }));
-  } catch (err) {
-    console.error(`[flickr] fetchFlickrAlbumPhotosForStudio(${albumId}) failed:`, err);
-    return [];
-  }
 }

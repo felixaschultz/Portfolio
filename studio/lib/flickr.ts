@@ -1,3 +1,6 @@
+import type { SanityClient } from "sanity";
+import { fetchSiteStudioApi } from "./site-session";
+
 const FLICKR_API_BASE = "https://www.flickr.com/services/rest/";
 
 function getConfig(): { apiKey: string; userId: string } | null {
@@ -16,6 +19,8 @@ export type FlickrAlbum = {
   primaryPhotoSecret: string;
   photoCount: number;
   dateCreate: string;
+  /** From the site API only — how much of the album the public site can show. */
+  visibility?: "public" | "partial" | "private";
 };
 
 export type FlickrPhoto = {
@@ -47,7 +52,44 @@ export function albumFlickrUrl(albumId: string, userId: string): string {
   return `https://www.flickr.com/photos/${userId}/albums/${albumId}`;
 }
 
-export async function fetchAlbums(): Promise<FlickrAlbum[]> {
+export type FlickrAlbumsResult = {
+  albums: FlickrAlbum[];
+  /** False when only public albums could be loaded (site unreachable or Flickr OAuth not set up). */
+  includesPrivate: boolean;
+};
+
+/**
+ * Albums via the site API (signed — includes private albums), falling back to the public
+ * Flickr API directly when the site can't be reached.
+ */
+export async function fetchAlbums(client: SanityClient): Promise<FlickrAlbumsResult> {
+  try {
+    const data = await fetchSiteStudioApi<{ authenticated: boolean; albums: FlickrAlbum[] }>(
+      client,
+      "/api/studio/flickr/albums",
+    );
+    return { albums: data.albums, includesPrivate: data.authenticated };
+  } catch (err) {
+    console.warn("[flickr] Site API unavailable, loading public albums only:", err);
+    return { albums: await fetchPublicAlbums(), includesPrivate: false };
+  }
+}
+
+/** Photos via the site API (includes private photos), falling back to the public Flickr API. */
+export async function fetchAlbumPhotos(albumId: string, client: SanityClient): Promise<FlickrPhoto[]> {
+  try {
+    const data = await fetchSiteStudioApi<{ photos: FlickrPhoto[] }>(
+      client,
+      `/api/studio/flickr/albums/${encodeURIComponent(albumId)}/photos`,
+    );
+    return data.photos;
+  } catch (err) {
+    console.warn("[flickr] Site API unavailable, loading public photos only:", err);
+    return fetchPublicAlbumPhotos(albumId);
+  }
+}
+
+async function fetchPublicAlbums(): Promise<FlickrAlbum[]> {
   const config = getConfig();
   if (!config) return [];
 
@@ -90,7 +132,7 @@ export async function fetchAlbums(): Promise<FlickrAlbum[]> {
   return albums;
 }
 
-export async function fetchAlbumPhotos(albumId: string): Promise<FlickrPhoto[]> {
+async function fetchPublicAlbumPhotos(albumId: string): Promise<FlickrPhoto[]> {
   const config = getConfig();
   if (!config) return [];
 
@@ -111,8 +153,4 @@ export async function fetchAlbumPhotos(albumId: string): Promise<FlickrPhoto[]> 
   if (data.stat !== "ok" || !data.photoset) throw new Error(data.message ?? data.stat);
 
   return data.photoset.photo as FlickrPhoto[];
-}
-
-export function isConfigured(): boolean {
-  return getConfig() !== null;
 }

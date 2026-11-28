@@ -1,0 +1,161 @@
+import type { GalleryDetail, GalleryImageItem, GalleryListItem, GalleryNavItem } from "./galleries";
+import { isPreviewMode } from "./preview.server";
+
+/**
+ * Self-hosted photo library (photo-api.felix-schultz.dk, `server/photo-api/`).
+ * Public albums are read anonymously; in site preview mode the API key is sent so
+ * private albums (with signed, expiring image URLs) are included too.
+ */
+
+const DEFAULT_BASE_URL = "https://photo-api.felix-schultz.dk";
+/** The library is optional — a slow or down server must never hold up page renders. */
+const REQUEST_TIMEOUT_MS = 4000;
+const LIST_CACHE_TTL_MS = 10_000;
+/** Paths under /photography/ that already belong to other routes. */
+const RESERVED_SLUGS = new Set(["photos", "tag", "category"]);
+
+// ── API types (mirror server/photo-api/lib/api.php) ──────────────────────────
+
+export type LibraryPhoto = {
+  id: string;
+  width: number;
+  height: number;
+  title: string | null;
+  alt: string | null;
+  takenAt: string | null;
+  src: string;
+  srcSet: string;
+  fullSrc: string;
+  fullSrcSet: string;
+  jpgSrc: string;
+  blurSrc: string;
+};
+
+export type LibraryAlbum = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  visibility: "public" | "private";
+  takenAt: string | null;
+  photoCount: number;
+  cover: LibraryPhoto | null;
+  updatedAt: string;
+};
+
+type LibraryAlbumDetail = LibraryAlbum & { photos: LibraryPhoto[] };
+
+// ── Requests ──────────────────────────────────────────────────────────────────
+
+function baseUrl(): string {
+  return (process.env.PHOTO_API_URL?.trim() || DEFAULT_BASE_URL).replace(/\/$/, "");
+}
+
+/** Only preview requests carry the key — public pages must never see private albums. */
+function apiKeyForRequest(): string | null {
+  if (!isPreviewMode()) return null;
+  const key = process.env.PHOTO_API_KEY?.trim();
+  if (!key) console.warn("[photo-library] PHOTO_API_KEY not set — private albums unavailable in preview");
+  return key || null;
+}
+
+async function apiGet<T>(path: string, key: string | null): Promise<T | null> {
+  try {
+    const res = await fetch(`${baseUrl()}${path}`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } catch (err) {
+    console.error(`[photo-library] GET ${path} failed:`, err);
+    return null;
+  }
+}
+
+/** Shared by the many loaders that need the list in one request; keyed so private albums never leak into public responses. */
+const albumsCache = new Map<string, { promise: Promise<LibraryAlbum[]>; expiresAt: number }>();
+
+export function fetchLibraryAlbums(): Promise<LibraryAlbum[]> {
+  const key = apiKeyForRequest();
+  const cacheKey = key ? "preview" : "public";
+  const now = Date.now();
+  const cached = albumsCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached.promise;
+
+  const promise = apiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", key).then((data) =>
+    (data?.albums ?? []).filter((a) => a.photoCount > 0 && a.cover && !RESERVED_SLUGS.has(a.slug)),
+  );
+  albumsCache.set(cacheKey, { promise, expiresAt: now + LIST_CACHE_TTL_MS });
+  return promise;
+}
+
+async function fetchLibraryAlbumDetail(slug: string): Promise<LibraryAlbumDetail | null> {
+  if (RESERVED_SLUGS.has(slug) || !/^[a-z0-9-]+$/.test(slug)) return null;
+  const data = await apiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, apiKeyForRequest());
+  return data?.album ?? null;
+}
+
+// ── Mapping to the site's gallery shapes ─────────────────────────────────────
+
+/** YYYY-MM-DD, matching how Sanity and Flickr galleries are dated and sorted. */
+export function libraryAlbumDate(album: LibraryAlbum): string {
+  return album.takenAt?.slice(0, 10) ?? album.updatedAt.slice(0, 10);
+}
+
+function sameInAllLocales(value: string) {
+  return { en: value, da: value, de: value };
+}
+
+function libraryPhotoToImage(photo: LibraryPhoto): GalleryImageItem {
+  return {
+    _key: `library-${photo.id}`,
+    imageUrl: photo.src,
+    imageSrcSet: photo.srcSet,
+    imageFullUrl: photo.fullSrc,
+    imageFullSrcSet: photo.fullSrcSet,
+    imageBlurUrl: photo.blurSrc,
+    alt: photo.alt ?? photo.title ?? undefined,
+    caption: photo.title ?? undefined,
+    width: photo.width,
+    height: photo.height,
+  };
+}
+
+export function libraryAlbumToListItem(album: LibraryAlbum): GalleryListItem {
+  const cover = album.cover!;
+  return {
+    _id: `library-${album.id}`,
+    slug: album.slug,
+    title: sameInAllLocales(album.title),
+    description: album.description ? sameInAllLocales(album.description) : undefined,
+    takenAt: libraryAlbumDate(album),
+    imageCount: album.photoCount,
+    coverUrl: cover.src,
+    coverOgUrl: cover.jpgSrc,
+    coverSrcSet: cover.srcSet,
+    coverBlurUrl: cover.blurSrc,
+  };
+}
+
+export function libraryAlbumToNavItem(album: LibraryAlbum): GalleryNavItem {
+  return {
+    slug: album.slug,
+    title: sameInAllLocales(album.title),
+    coverUrl: album.cover!.src,
+    coverSrcSet: album.cover!.srcSet,
+    coverBlurUrl: album.cover!.blurSrc,
+  };
+}
+
+export async function fetchLibraryGalleryDetail(slug: string): Promise<GalleryDetail | null> {
+  const album = await fetchLibraryAlbumDetail(slug);
+  if (!album || !album.cover || album.photos.length === 0) return null;
+  return { ...libraryAlbumToListItem(album), images: album.photos.map(libraryPhotoToImage) };
+}
+
+export async function fetchLibraryAlbumImages(slug: string): Promise<GalleryImageItem[]> {
+  const album = await fetchLibraryAlbumDetail(slug);
+  return album?.photos.map(libraryPhotoToImage) ?? [];
+}

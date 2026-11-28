@@ -211,8 +211,11 @@ function handle_api_write(string $path): never
         json_response(['error' => $e->getMessage()], $e->getCode());
     } catch (InvalidArgumentException $e) {
         json_response(['error' => $e->getMessage()], 422);
-    } catch (RuntimeException $e) {
-        json_response(['error' => $e->getMessage()], 502);
+    } catch (Throwable $e) {
+        // 4xx on purpose: the host's proxy replaces 5xx bodies with its own page, hiding the message.
+        // Only admin-key callers get here, so the detail is safe to return.
+        error_log('[photo-api] write API: ' . $e);
+        json_response(['error' => get_class($e) . ': ' . $e->getMessage()], 422);
     }
 }
 

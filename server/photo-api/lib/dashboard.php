@@ -115,6 +115,7 @@ function system_checks(): array
         ['JPEG output', format_supported('jpg') ? 'yes' : 'no', format_supported('jpg')],
         ['EXIF reading', function_exists('exif_read_data') ? 'yes' : 'no (dates/camera data skipped)', function_exists('exif_read_data')],
         ['SQLite', extension_loaded('pdo_sqlite') ? 'yes' : 'no', extension_loaded('pdo_sqlite')],
+        ['Database schema', 'v' . db()->query('PRAGMA user_version')->fetchColumn() . ' (latest v' . max(array_keys(MIGRATIONS)) . ')', (int) db()->query('PRAGMA user_version')->fetchColumn() === max(array_keys(MIGRATIONS))],
         ['memory_limit', "$configuredMemory (can raise to $memoryValue)" . (image_engine() === 'gd' ? ' — GD needs ~250 MB per 45 MP photo' : ''), image_engine() === 'imagick' || $memory >= 256 * 1024 ** 2],
         ['post_max_size', ini_get('post_max_size') . ' (chunk size ' . format_bytes($chunk) . ')', $postMax > $chunk],
         ['max_execution_time', ini_get('max_execution_time') . ' s', true],

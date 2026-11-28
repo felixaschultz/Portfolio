@@ -551,11 +551,12 @@ export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
   const { fetchFlickrAlbums, flickrAlbumToListItem } = flickrLib;
   const { fetchLibraryAlbums, libraryAlbumToListItem, createLibraryMatcher } = photoLibrary;
 
-  const [galleries, flickrAlbums, metaMap, libraryAlbums] = await Promise.all([
+  const [galleries, flickrAlbums, metaMap, libraryAlbums, categoryRefs] = await Promise.all([
     fetchGalleries(),
     fetchFlickrAlbums(),
     fetchFlickrAlbumMeta(),
     fetchLibraryAlbums(),
+    fetchPublishedGalleryCategories(),
   ]);
 
   const matchLibrary = createLibraryMatcher(libraryAlbums);
@@ -588,7 +589,9 @@ export async function fetchGalleriesForList(): Promise<GalleryListItem[]> {
 
   // Sanity galleries win slug collisions (their detail page is resolved first).
   const takenSlugs = new Set(sanityItems.map((g) => g.slug));
-  const libraryItems = libraryAlbums.filter((a) => !takenSlugs.has(a.slug)).map(libraryAlbumToListItem);
+  const libraryItems = libraryAlbums
+    .filter((a) => !takenSlugs.has(a.slug))
+    .map((a) => libraryAlbumToListItem(a, categoryRefs));
 
   return [...sanityItems, ...flickrItems, ...libraryItems].sort((a, b) => {
     if (!a.takenAt && !b.takenAt) return 0;
@@ -757,7 +760,7 @@ export async function fetchGalleryDetailBySlug(
     const flickrAlbum = (await fetchFlickrAlbums()).find((a) => a.id === flickrAlbumId);
     const libraryAlbum = flickrAlbum ? matchLibrary(flickrAlbum.title) : undefined;
     if (libraryAlbum) {
-      const libraryDetail = await fetchLibraryGalleryDetail(libraryAlbum.slug);
+      const libraryDetail = await fetchLibraryGalleryDetail(libraryAlbum.slug, await fetchPublishedGalleryCategories());
       if (libraryDetail) return libraryDetail;
     }
 
@@ -787,7 +790,7 @@ export async function fetchGalleryDetailBySlug(
     return mapGalleryToDetail(gallery, locale, library);
   }
 
-  return fetchLibraryGalleryDetail(slug);
+  return fetchLibraryGalleryDetail(slug, await fetchPublishedGalleryCategories());
 }
 
 export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioPhotoItem[]> {
@@ -822,7 +825,7 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
     if (libraryUsedByGallery.has(album.slug)) continue;
     const galleryTitle = { en: album.title, da: album.title, de: album.title };
     for (const item of imagesByLibrarySlug.get(album.slug) ?? []) {
-      photos.push({ ...item, gallerySlug: album.slug, galleryTitle });
+      photos.push({ ...item, gallerySlug: album.slug, galleryTitle, galleryTags: album.tags });
     }
   }
 

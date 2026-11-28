@@ -109,6 +109,8 @@ function api_album(array $album, bool $authorized, bool $withPhotos): array
         'visibility' => $album['visibility'],
         'takenAt' => $album['taken_at'] ?? ($album['first_taken_at'] ?? null),
         'photoCount' => (int) ($album['photo_count'] ?? 0),
+        'tags' => album_tags($album),
+        'categories' => album_categories($album),
         'cover' => $cover ? api_photo($cover, $album['visibility'], $authorized) : null,
         'updatedAt' => $album['updated_at'],
     ];

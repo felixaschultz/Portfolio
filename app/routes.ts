@@ -10,6 +10,7 @@ export default [
   route("robots.txt", "routes/robots[.]txt.ts"),
   route("og.png", "routes/og[.]png.tsx"),
   route("api/search/:locale", "routes/api.search.$locale.ts"),
+  route("api/gallery-taxonomy", "routes/api.gallery-taxonomy.ts"),
   route("api/studio/flickr/albums", "routes/api.studio.flickr.albums.ts"),
   route("api/studio/flickr/albums/:albumId/photos", "routes/api.studio.flickr.albums.$albumId.photos.ts"),
   route("preview", "routes/preview.tsx"),

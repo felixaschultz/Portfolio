@@ -1,4 +1,4 @@
-import type { GalleryDetail, GalleryImageItem, GalleryListItem, GalleryNavItem } from "./galleries";
+import type { GalleryCategoryRef, GalleryDetail, GalleryImageItem, GalleryListItem, GalleryNavItem } from "./galleries";
 import { isPreviewMode } from "./preview.server";
 
 /**
@@ -39,6 +39,10 @@ export type LibraryAlbum = {
   visibility: "public" | "private";
   takenAt: string | null;
   photoCount: number;
+  /** Free-text tags (older library versions omit these). */
+  tags?: string[];
+  /** Slugs of the site's Sanity gallery categories. */
+  categories?: string[];
   cover: LibraryPhoto | null;
   updatedAt: string;
 };
@@ -156,13 +160,20 @@ function libraryPhotoToImage(photo: LibraryPhoto): GalleryImageItem {
   };
 }
 
-export function libraryAlbumToListItem(album: LibraryAlbum): GalleryListItem {
+/**
+ * @param categoryRefs the site's published categories — album category slugs are resolved against
+ *   these (unknown slugs are dropped), so library albums appear on the category pages.
+ */
+export function libraryAlbumToListItem(album: LibraryAlbum, categoryRefs: GalleryCategoryRef[] = []): GalleryListItem {
   const cover = album.cover!;
+  const bySlug = new Map(categoryRefs.map((c) => [c.slug, c]));
   return {
     _id: `library-${album.id}`,
     slug: album.slug,
     title: sameInAllLocales(album.title),
     description: album.description ? sameInAllLocales(album.description) : undefined,
+    tags: album.tags ?? [],
+    categories: (album.categories ?? []).flatMap((slug) => bySlug.get(slug) ?? []),
     takenAt: libraryAlbumDate(album),
     imageCount: album.photoCount,
     coverUrl: cover.src,
@@ -200,10 +211,13 @@ export function libraryCoverFields(
   };
 }
 
-export async function fetchLibraryGalleryDetail(slug: string): Promise<GalleryDetail | null> {
+export async function fetchLibraryGalleryDetail(
+  slug: string,
+  categoryRefs: GalleryCategoryRef[] = [],
+): Promise<GalleryDetail | null> {
   const album = await fetchLibraryAlbumDetail(slug);
   if (!album || !album.cover || album.photos.length === 0) return null;
-  return { ...libraryAlbumToListItem(album), images: album.photos.map(libraryPhotoToImage) };
+  return { ...libraryAlbumToListItem(album, categoryRefs), images: album.photos.map(libraryPhotoToImage) };
 }
 
 export async function fetchLibraryAlbumImages(slug: string): Promise<GalleryImageItem[]> {

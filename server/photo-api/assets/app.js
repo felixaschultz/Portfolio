@@ -38,8 +38,25 @@
   }
 
   function formData(form) {
-    return Object.fromEntries(new FormData(form).entries());
+    const fd = new FormData(form);
+    const data = Object.fromEntries(fd.entries());
+    // Checkbox groups send every ticked value — and an empty list when none are ticked.
+    form.querySelectorAll("[data-multi]").forEach((group) => {
+      data[group.dataset.multi] = fd.getAll(group.dataset.multi);
+    });
+    return data;
   }
+
+  document.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-add-tag]");
+    if (!chip) return;
+    const input = chip.closest("form")?.querySelector("[data-tags-input]");
+    if (!input) return;
+    const tags = input.value.split(",").map((t) => t.trim()).filter(Boolean);
+    if (!tags.some((t) => t.toLowerCase() === chip.dataset.addTag.toLowerCase())) tags.push(chip.dataset.addTag);
+    input.value = tags.join(", ");
+    chip.remove();
+  });
 
   function formatBytes(bytes) {
     const units = ["B", "KB", "MB", "GB"];

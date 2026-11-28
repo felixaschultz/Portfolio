@@ -1,4 +1,11 @@
-<?php defined('PHOTO_API') || exit; ?>
+<?php defined('PHOTO_API') || exit;
+$albumTags = album_tags($album);
+$albumCategories = album_categories($album);
+$categoryTitles = array_column($taxonomy['categories'], 'title', 'slug');
+// Selected categories that no longer exist on the site still show, so they can be unticked.
+$categoryOptions = $categoryTitles + array_fill_keys(array_diff($albumCategories, array_keys($categoryTitles)), null);
+$tagSuggestions = array_values(array_filter($taxonomy['tags'], fn($t) => !in_array(mb_strtolower($t), array_map('mb_strtolower', $albumTags), true)));
+?>
 <nav class="crumbs"><a href="/">Albums</a> <span aria-hidden="true">/</span></nav>
 <div class="page-head">
     <div>
@@ -7,6 +14,12 @@
             <span class="badge <?= $album['visibility'] === 'private' ? 'badge--private' : 'badge--public' ?>"><?= $album['visibility'] === 'private' ? 'Private' : 'Public' ?></span>
         </h1>
         <p class="muted" id="album-stats"><?= count($photos) ?> photos · <?= e(format_bytes($bytes)) ?> · /<?= e($album['slug']) ?></p>
+        <?php if ($albumCategories || $albumTags): ?>
+            <p class="chips">
+                <?php foreach ($albumCategories as $slug): ?><span class="chip chip--category"><?= e($categoryTitles[$slug] ?? $slug) ?></span><?php endforeach; ?>
+                <?php foreach ($albumTags as $tag): ?><span class="chip">#<?= e($tag) ?></span><?php endforeach; ?>
+            </p>
+        <?php endif; ?>
     </div>
     <div class="head-actions">
         <button type="button" class="button" data-open-dialog="album-settings">Settings</button>
@@ -38,6 +51,25 @@
         <label>Description <textarea name="description" rows="3"><?= e($album['description']) ?></textarea></label>
         <label>Date <input type="date" name="taken_at" value="<?= e($album['taken_at'] ?? '') ?>">
             <span class="muted small">Leave empty to use the earliest photo’s date.</span></label>
+        <fieldset class="check-group" data-multi="categories">
+            <legend>Categories</legend>
+            <?php if (!$categoryOptions): ?>
+                <p class="muted small">Couldn’t load categories from the site — check <code>site_url</code> in config.php.</p>
+            <?php endif; ?>
+            <?php foreach ($categoryOptions as $slug => $catTitle): ?>
+                <label><input type="checkbox" name="categories" value="<?= e($slug) ?>" <?= in_array($slug, $albumCategories, true) ? 'checked' : '' ?>>
+                    <?= e($catTitle ?? $slug . ' (removed on site)') ?></label>
+            <?php endforeach; ?>
+        </fieldset>
+        <label>Tags <input name="tags" value="<?= e(implode(', ', $albumTags)) ?>" placeholder="e.g. Aarhus, Night, Drone" autocomplete="off" data-tags-input>
+            <span class="muted small">Comma-separated. Tags create their own pages on the site.</span></label>
+        <?php if ($tagSuggestions): ?>
+            <div class="tag-suggestions" aria-label="Existing tags">
+                <?php foreach (array_slice($tagSuggestions, 0, 40) as $tag): ?>
+                    <button type="button" class="chip chip--button" data-add-tag="<?= e($tag) ?>">+ <?= e($tag) ?></button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
         <fieldset class="segmented">
             <legend>Visibility</legend>
             <label><input type="radio" name="visibility" value="private" <?= $album['visibility'] === 'private' ? 'checked' : '' ?>> Private</label>

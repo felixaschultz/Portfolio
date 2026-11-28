@@ -130,19 +130,52 @@ function create_album(string $title, string $visibility = 'private', array $extr
     return find_album($id);
 }
 
+/** Trimmed, de-duplicated (case-insensitive) tags; accepts an array or a comma-separated string. */
+function normalize_tags(mixed $value): array
+{
+    $items = is_array($value) ? $value : explode(',', (string) $value);
+    $tags = [];
+    foreach ($items as $item) {
+        $tag = trim(preg_replace('/\s+/', ' ', (string) $item) ?? '');
+        if ($tag !== '' && !isset($tags[mb_strtolower($tag)])) {
+            $tags[mb_strtolower($tag)] = mb_substr($tag, 0, 60);
+        }
+    }
+    return array_slice(array_values($tags), 0, 40);
+}
+
+/** Category slugs (matching the site's Sanity categories). */
+function normalize_categories(mixed $value): array
+{
+    $slugs = array_map(fn($v) => slugify((string) $v), is_array($value) ? $value : explode(',', (string) $value));
+    return array_slice(array_values(array_unique(array_filter($slugs, fn($s) => $s !== '' && $s !== 'album'))), 0, 20);
+}
+
+function album_tags(array $album): array
+{
+    return json_decode($album['tags'] ?? '[]', true) ?: [];
+}
+
+function album_categories(array $album): array
+{
+    return json_decode($album['categories'] ?? '[]', true) ?: [];
+}
+
 function update_album(array $album, array $input): array
 {
     $visibility = ($input['visibility'] ?? $album['visibility']) === 'public' ? 'public' : 'private';
     $title = trim((string) ($input['title'] ?? $album['title'])) ?: $album['title'];
     $slug = trim((string) ($input['slug'] ?? '')) !== '' ? unique_slug((string) $input['slug'], $album['id']) : $album['slug'];
     db_run(
-        'UPDATE albums SET title = ?, slug = ?, description = ?, visibility = ?, taken_at = ?, updated_at = ? WHERE id = ?',
+        'UPDATE albums SET title = ?, slug = ?, description = ?, visibility = ?, taken_at = ?, tags = ?, categories = ?, updated_at = ? WHERE id = ?',
         [
             $title,
             $slug,
             trim((string) ($input['description'] ?? $album['description'])),
             $visibility,
             array_key_exists('taken_at', $input) ? normalize_date($input['taken_at']) : $album['taken_at'],
+            json_encode(array_key_exists('tags', $input) ? normalize_tags($input['tags']) : album_tags($album), JSON_UNESCAPED_UNICODE),
+            json_encode(array_key_exists('categories', $input) ? normalize_categories($input['categories']) : album_categories($album)),
             now_iso(),
             $album['id'],
         ],
@@ -167,6 +200,36 @@ function delete_album(array $album): void
 function set_album_cover(array $album, string $photoId): void
 {
     db_run('UPDATE albums SET cover_photo_id = ?, updated_at = ? WHERE id = ?', [$photoId, now_iso(), $album['id']]);
+}
+
+// ── Site taxonomy ─────────────────────────────────────────────────────────────
+
+const TAXONOMY_CACHE_SECONDS = 600;
+
+/**
+ * Categories and tags from the portfolio (/api/gallery-taxonomy), cached for 10 minutes.
+ * Falls back to the last good copy (or empty lists) when the site can't be reached.
+ */
+function site_taxonomy(): array
+{
+    $cached = json_decode(setting('taxonomy_cache') ?? '', true);
+    if (is_array($cached) && ($cached['fetchedAt'] ?? 0) > time() - TAXONOMY_CACHE_SECONDS) {
+        return $cached;
+    }
+    $url = rtrim((string) config('site_url', 'https://www.felix-schultz.net'), '/') . '/api/gallery-taxonomy';
+    $body = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 5], 'https' => ['timeout' => 5]]));
+    if ($body === false && function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+        $body = curl_exec($ch);
+    }
+    $data = is_string($body) ? json_decode($body, true) : null;
+    if (!is_array($data) || !isset($data['categories'], $data['tags'])) {
+        return is_array($cached) ? $cached : ['categories' => [], 'tags' => [], 'fetchedAt' => 0];
+    }
+    $taxonomy = ['categories' => $data['categories'], 'tags' => $data['tags'], 'fetchedAt' => time()];
+    set_setting('taxonomy_cache', json_encode($taxonomy, JSON_UNESCAPED_UNICODE));
+    return $taxonomy;
 }
 
 // ── Photos ────────────────────────────────────────────────────────────────────

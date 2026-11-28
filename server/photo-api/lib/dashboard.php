@@ -69,7 +69,13 @@ function page_album(string $id): never
     $album = find_album($id) ?? abort(404, 'Album not found');
     $photos = album_photos($id);
     $bytes = array_sum(array_map(fn($p) => (int) $p['bytes'], $photos));
-    page('album', ['title' => $album['title'], 'album' => $album, 'photos' => $photos, 'bytes' => $bytes]);
+    page('album', [
+        'title' => $album['title'],
+        'album' => $album,
+        'photos' => $photos,
+        'bytes' => $bytes,
+        'taxonomy' => site_taxonomy(),
+    ]);
 }
 
 function page_system(): never

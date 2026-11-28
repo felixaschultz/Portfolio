@@ -22,6 +22,9 @@ return [
 
     'site_name' => 'Photo library',
 
+    // Portfolio site — the dashboard reads its categories and tags from /api/gallery-taxonomy.
+    'site_url' => 'https://www.felix-schultz.net',
+
     // Upload chunk size in bytes. Must stay below the host's post_max_size (see System page).
     'chunk_size' => 4 * 1024 * 1024,
 

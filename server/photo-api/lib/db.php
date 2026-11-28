@@ -59,6 +59,11 @@ const MIGRATIONS = [
         ALTER TABLE photos ADD COLUMN source_ref TEXT;
         CREATE INDEX photos_album_source ON photos(album_id, source_ref);
         SQL,
+    // Tags (free text) and categories (slugs of the site's Sanity categories), as JSON arrays.
+    3 => <<<SQL
+        ALTER TABLE albums ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE albums ADD COLUMN categories TEXT NOT NULL DEFAULT '[]';
+        SQL,
 ];
 
 function db(): PDO

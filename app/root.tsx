@@ -1,14 +1,34 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, useParams } from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useParams, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/root";
 import {
   GoogleTagManagerHead,
   GoogleTagManagerNoScript,
   GoogleTagManagerRouteTracker,
 } from "./components/GoogleTagManager";
+import { PreviewBanner } from "./components/PreviewBanner";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { defaultLocale, isValidLocale } from "./lib/i18n";
 import { getGtmId } from "./lib/gtm";
+import { isPreviewMode, isPreviewRequest, runWithPreview } from "./lib/preview.server";
 import "./app.css";
+
+/** Scopes site preview mode to the request so data helpers can read drafts and private Flickr albums. */
+const previewMiddleware: Route.MiddlewareFunction = async ({ request }, next) => {
+  const preview = await isPreviewRequest(request);
+  if (!preview) return next();
+
+  const response = await runWithPreview(true, () => next());
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
+
+export const middleware: Route.MiddlewareFunction[] = [previewMiddleware];
+
+export function loader() {
+  return { preview: isPreviewMode() };
+}
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://cdn.sanity.io" },
@@ -28,6 +48,7 @@ export const links: Route.LinksFunction = () => [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const gtmId = getGtmId();
+  const rootData = useRouteLoaderData<typeof loader>("root");
   const { locale } = useParams();
   const lang = isValidLocale(locale ?? "") ? locale : defaultLocale;
 
@@ -59,6 +80,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <body>
         {gtmId ? <GoogleTagManagerNoScript containerId={gtmId} /> : null}
         <div id="root-app">{children}</div>
+        {rootData?.preview ? <PreviewBanner /> : null}
         <ScrollRestoration />
         <Scripts />
       </body>

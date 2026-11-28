@@ -4,6 +4,7 @@ import { schemaTypes } from "./schema";
 import { defaultDocumentNode, structure } from "./structure";
 import { portfolioTheme } from "./theme";
 import { FlickrAlbumsPanel } from "./components/FlickrAlbumsPanel";
+import { PreviewOnSiteAction } from "./actions/previewOnSite";
 
 const projectId = process.env.SANITY_STUDIO_PROJECT_ID;
 const dataset = process.env.SANITY_STUDIO_DATASET ?? "production";
@@ -34,4 +35,7 @@ export default defineConfig({
   theme: portfolioTheme,
   plugins: [structureTool({ structure, defaultDocumentNode }), flickrPlugin()],
   schema: { types: schemaTypes },
+  document: {
+    actions: (prev) => [...prev, PreviewOnSiteAction],
+  },
 });

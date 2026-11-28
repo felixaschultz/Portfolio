@@ -393,7 +393,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
     setFlickrPhotosLoading(true);
     setFlickrPhotosError(null);
     setFlickrPhotos([]);
-    fetchAlbumPhotos(albumId)
+    fetchAlbumPhotos(albumId, client)
       .then((raw) => {
         if (cancelled) return;
         setFlickrPhotos(raw.flatMap((p) => { const m = mapFlickrPhoto(p, preferLargeFlickr); return m ? [m] : []; }));
@@ -406,7 +406,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
         if (!cancelled) setFlickrPhotosLoading(false);
       });
     return () => { cancelled = true; };
-  }, [activeFlickrAlbumId, preferLargeFlickr]);
+  }, [activeFlickrAlbumId, preferLargeFlickr, client]);
 
   // ── Write helpers ──────────────────────────────────────────────────────────
   const writePicks = useCallback(

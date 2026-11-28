@@ -1,0 +1,77 @@
+<?php defined('PHOTO_API') || exit; ?>
+<nav class="crumbs"><a href="/">Albums</a> <span aria-hidden="true">/</span></nav>
+<div class="page-head">
+    <div>
+        <h1>
+            <?= e($album['title']) ?>
+            <span class="badge <?= $album['visibility'] === 'private' ? 'badge--private' : 'badge--public' ?>"><?= $album['visibility'] === 'private' ? 'Private' : 'Public' ?></span>
+        </h1>
+        <p class="muted" id="album-stats"><?= count($photos) ?> photos · <?= e(format_bytes($bytes)) ?> · /<?= e($album['slug']) ?></p>
+    </div>
+    <div class="head-actions">
+        <button type="button" class="button" data-open-dialog="album-settings">Settings</button>
+        <label class="button button--primary">
+            Upload photos
+            <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
+        </label>
+    </div>
+</div>
+
+<section class="dropzone" id="dropzone" data-album-id="<?= e($album['id']) ?>">
+    <p><strong>Drop photos here</strong> <span class="muted">— JPEG, PNG or WebP. Originals are stored untouched.</span></p>
+    <ul class="upload-queue" id="upload-queue"></ul>
+</section>
+
+<ul class="photo-grid" id="photo-grid">
+    <?php foreach ($photos as $photo): ?>
+        <?= photo_card_html($photo, $album) ?>
+    <?php endforeach; ?>
+</ul>
+<?php if (!$photos): ?><p class="empty" id="grid-empty">No photos yet — drop some above.</p><?php endif; ?>
+
+<dialog id="album-settings" class="dialog">
+    <form class="stack" data-action="album-update">
+        <h2>Album settings</h2>
+        <input type="hidden" name="albumId" value="<?= e($album['id']) ?>">
+        <label>Title <input name="title" value="<?= e($album['title']) ?>" required></label>
+        <label>URL slug <input name="slug" value="<?= e($album['slug']) ?>" pattern="[a-z0-9-]+"></label>
+        <label>Description <textarea name="description" rows="3"><?= e($album['description']) ?></textarea></label>
+        <label>Date <input type="date" name="taken_at" value="<?= e($album['taken_at'] ?? '') ?>">
+            <span class="muted small">Leave empty to use the earliest photo’s date.</span></label>
+        <fieldset class="segmented">
+            <legend>Visibility</legend>
+            <label><input type="radio" name="visibility" value="private" <?= $album['visibility'] === 'private' ? 'checked' : '' ?>> Private</label>
+            <label><input type="radio" name="visibility" value="public" <?= $album['visibility'] === 'public' ? 'checked' : '' ?>> Public</label>
+        </fieldset>
+        <div class="dialog-actions dialog-actions--split">
+            <button type="button" class="button button--danger" data-album-delete="<?= e($album['id']) ?>">Delete album</button>
+            <span>
+                <button type="button" class="button" data-close-dialog>Cancel</button>
+                <button type="submit" class="button button--primary">Save</button>
+            </span>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="photo-edit" class="dialog dialog--wide">
+    <form class="photo-edit" data-action="photo-update">
+        <img class="photo-edit-preview" alt="">
+        <div class="stack">
+            <h2 class="photo-edit-name"></h2>
+            <p class="muted small photo-edit-meta"></p>
+            <input type="hidden" name="photoId">
+            <input type="hidden" name="albumId" value="<?= e($album['id']) ?>">
+            <label>Title <input name="title"></label>
+            <label>Alt text <textarea name="alt" rows="2" placeholder="Describe the image for screen readers"></textarea></label>
+            <div class="button-row">
+                <button type="button" class="button" data-photo-action="cover">Use as cover</button>
+                <a class="button" data-photo-action="original" href="#">Download original</a>
+                <button type="button" class="button button--danger" data-photo-action="delete">Delete</button>
+            </div>
+            <div class="dialog-actions">
+                <button type="button" class="button" data-close-dialog>Close</button>
+                <button type="submit" class="button button--primary">Save</button>
+            </div>
+        </div>
+    </form>
+</dialog>

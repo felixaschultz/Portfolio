@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
-import { Box, Button, Card, Flex, Grid, Spinner, Stack, Text } from "@sanity/ui";
+import { Badge, Box, Button, Card, Flex, Grid, Spinner, Stack, Text, type BadgeTone } from "@sanity/ui";
 import { useClient } from "sanity";
 import { useRouter } from "sanity/router";
-import { albumCoverUrl, albumFlickrUrl, fetchAlbums, isConfigured, type FlickrAlbum } from "../lib/flickr";
+import { albumCoverUrl, albumFlickrUrl, fetchAlbums, type FlickrAlbum } from "../lib/flickr";
+import { openSitePreview } from "../lib/site-session";
+
+const VISIBILITY_BADGE: Record<NonNullable<FlickrAlbum["visibility"]>, { label: string; tone: BadgeTone } | null> = {
+  public: null,
+  partial: { label: "Partly private", tone: "caution" },
+  private: { label: "Private", tone: "critical" },
+};
 
 function AlbumCard({ album, userId }: { album: FlickrAlbum; userId: string }) {
   const [copied, setCopied] = useState(false);
@@ -38,6 +45,8 @@ function AlbumCard({ album, userId }: { album: FlickrAlbum; userId: string }) {
     }
   };
 
+  const badge = album.visibility ? VISIBILITY_BADGE[album.visibility] : null;
+
   const date = new Date(parseInt(album.dateCreate, 10) * 1000).toLocaleDateString("en", {
     year: "numeric",
     month: "short",
@@ -61,9 +70,16 @@ function AlbumCard({ album, userId }: { album: FlickrAlbum; userId: string }) {
           />
         </Box>
         <Stack space={2} padding={3}>
-          <Text size={1} weight="semibold" style={{ wordBreak: "break-word" }}>
-            {album.title}
-          </Text>
+          <Flex gap={2} align="flex-start" justify="space-between">
+            <Text size={1} weight="semibold" style={{ wordBreak: "break-word" }}>
+              {album.title}
+            </Text>
+            {badge ? (
+              <Badge tone={badge.tone} fontSize={0} style={{ flexShrink: 0 }}>
+                {badge.label}
+              </Badge>
+            ) : null}
+          </Flex>
           <Text size={0} muted>
             {album.photoCount} photos · {date}
           </Text>
@@ -85,6 +101,14 @@ function AlbumCard({ album, userId }: { album: FlickrAlbum; userId: string }) {
               padding={2}
               onClick={copy}
             />
+            <Button
+              text="Preview ↗"
+              mode="ghost"
+              fontSize={0}
+              padding={2}
+              title="Open this album on the site in preview mode (private photos visible)"
+              onClick={() => openSitePreview(client, `/en/photography/flickr-${album.id}`)}
+            />
             <a href={albumFlickrUrl(album.id, userId)} target="_blank" rel="noopener noreferrer">
               <Button text="Flickr ↗" mode="ghost" fontSize={0} padding={2} />
             </a>
@@ -97,34 +121,52 @@ function AlbumCard({ album, userId }: { album: FlickrAlbum; userId: string }) {
 
 export function FlickrAlbumsPanel() {
   const [albums, setAlbums] = useState<FlickrAlbum[]>([]);
+  const [includesPrivate, setIncludesPrivate] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const client = useClient({ apiVersion: "2024-05-16" });
 
   const userId = (import.meta.env.SANITY_STUDIO_FLICKR_USER_ID as string | undefined) ?? "";
 
   useEffect(() => {
-    if (!isConfigured()) {
-      setError("SANITY_STUDIO_FLICKR_API_KEY or SANITY_STUDIO_FLICKR_USER_ID is not set.");
-      setLoading(false);
-      return;
-    }
-    fetchAlbums()
-      .then(setAlbums)
+    fetchAlbums(client)
+      .then((result) => {
+        setAlbums(result.albums);
+        setIncludesPrivate(result.includesPrivate);
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load albums"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [client]);
 
   return (
     <Box padding={4}>
       <Stack space={4}>
-        <Text size={3} weight="semibold">
-          Flickr Albums
-        </Text>
+        <Flex align="center" justify="space-between" gap={3} wrap="wrap">
+          <Text size={3} weight="semibold">
+            Flickr Albums
+          </Text>
+          <Button
+            text="Preview site ↗"
+            mode="ghost"
+            fontSize={1}
+            title="Open the front page in preview mode — drafts and private albums visible"
+            onClick={() => openSitePreview(client, "/en")}
+          />
+        </Flex>
         <Text size={1} muted>
-          All your public Flickr albums. Click <strong>Edit metadata</strong> to add categories,
-          tags, and location — the document is created automatically. Standalone albums appear on the
-          site without any Studio setup.
+          All your Flickr albums. Click <strong>Edit metadata</strong> to add categories, tags, and
+          location — the document is created automatically. Standalone albums appear on the site
+          without any Studio setup. Albums marked <strong>Private</strong> are hidden on the public
+          site but show up in <strong>Preview</strong>.
         </Text>
+        {!loading && !error && !includesPrivate ? (
+          <Card tone="caution" padding={3} radius={2} border>
+            <Text size={1}>
+              Showing public albums only — the site API is unreachable or Flickr OAuth isn’t set up
+              (run <code>npm run flickr:oauth</code> and set FLICKR_OAUTH_TOKEN / FLICKR_OAUTH_TOKEN_SECRET).
+            </Text>
+          </Card>
+        ) : null}
 
         {loading ? (
           <Flex align="center" gap={3} padding={4}>

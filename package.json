@@ -19,7 +19,9 @@
     "seed:projects": "tsx scripts/seed-projects.ts",
     "migrate:gallery-tags": "tsx scripts/migrate-gallery-tags.ts",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
-    "reset:admin-password": "tsx scripts/reset-admin-password.ts"
+    "reset:admin-password": "tsx scripts/reset-admin-password.ts",
+    "flickr:oauth": "tsx scripts/flickr-oauth.ts",
+    "migrate:library": "tsx scripts/migrate-sanity-to-library.ts"
   },
   "dependencies": {
     "@mjackson/node-fetch-server": "^0.2.0",

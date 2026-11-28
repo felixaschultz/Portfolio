@@ -1,0 +1,5 @@
+config.php
+storage/*
+!storage/.htaccess
+media/*
+!media/.gitkeep

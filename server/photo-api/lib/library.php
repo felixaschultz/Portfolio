@@ -1,0 +1,324 @@
+<?php
+declare(strict_types=1);
+defined('PHOTO_API') || exit;
+
+const UPLOAD_STALE_SECONDS = 86400;
+
+// ── Paths ─────────────────────────────────────────────────────────────────────
+
+function original_path(array $photo): string
+{
+    return STORAGE_DIR . '/originals/' . substr($photo['id'], 0, 2) . '/' . $photo['id'] . '.' . $photo['ext'];
+}
+
+/** Public variants live under /media (served by Apache directly once rendered). */
+function public_variant_path(string $photoId, int $width, string $format): string
+{
+    return MEDIA_DIR . "/$photoId/$width.$format";
+}
+
+/** Private variants are only ever served through PHP after a signature check. */
+function private_variant_path(string $photoId, int $width, string $format): string
+{
+    return STORAGE_DIR . "/cache/$photoId/$width.$format";
+}
+
+function remove_dir(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    foreach (scandir($dir) ?: [] as $entry) {
+        if ($entry !== '.' && $entry !== '..') {
+            $path = "$dir/$entry";
+            is_dir($path) ? remove_dir($path) : @unlink($path);
+        }
+    }
+    @rmdir($dir);
+}
+
+/** Drops every rendered copy of a photo (they're re-rendered on demand). */
+function purge_variants(string $photoId): void
+{
+    remove_dir(MEDIA_DIR . "/$photoId");
+    remove_dir(STORAGE_DIR . "/cache/$photoId");
+}
+
+// ── Albums ────────────────────────────────────────────────────────────────────
+
+function find_album(string $id): ?array
+{
+    return db_one('SELECT * FROM albums WHERE id = ?', [$id]);
+}
+
+function find_album_by_slug(string $slug): ?array
+{
+    return db_one('SELECT * FROM albums WHERE slug = ?', [$slug]);
+}
+
+/** Albums with photo counts and the cover row (explicit cover, else first photo). */
+function list_albums(bool $includePrivate): array
+{
+    $where = $includePrivate ? '' : "WHERE a.visibility = 'public'";
+    $albums = db_all(
+        "SELECT a.*, COUNT(p.id) AS photo_count, MIN(p.taken_at) AS first_taken_at
+         FROM albums a LEFT JOIN photos p ON p.album_id = a.id
+         $where
+         GROUP BY a.id
+         ORDER BY COALESCE(a.taken_at, MIN(p.taken_at), a.created_at) DESC",
+    );
+    foreach ($albums as &$album) {
+        $album['cover'] = album_cover($album);
+    }
+    return $albums;
+}
+
+function album_cover(array $album): ?array
+{
+    if (!empty($album['cover_photo_id'])) {
+        $cover = db_one('SELECT * FROM photos WHERE id = ? AND album_id = ?', [$album['cover_photo_id'], $album['id']]);
+        if ($cover) {
+            return $cover;
+        }
+    }
+    return db_one('SELECT * FROM photos WHERE album_id = ? ORDER BY taken_at IS NULL, taken_at, original_name LIMIT 1', [$album['id']]);
+}
+
+function album_photos(string $albumId): array
+{
+    return db_all('SELECT * FROM photos WHERE album_id = ? ORDER BY taken_at IS NULL, taken_at, original_name', [$albumId]);
+}
+
+function unique_slug(string $wanted, ?string $exceptAlbumId = null): string
+{
+    $base = slugify($wanted);
+    $slug = $base;
+    for ($i = 2; ; $i++) {
+        $existing = find_album_by_slug($slug);
+        if (!$existing || $existing['id'] === $exceptAlbumId) {
+            return $slug;
+        }
+        $slug = "$base-$i";
+    }
+}
+
+function normalize_date(?string $value): ?string
+{
+    $value = trim((string) $value);
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $value : null;
+}
+
+function create_album(string $title, string $visibility = 'private'): array
+{
+    $title = trim($title) ?: 'Untitled album';
+    $id = random_id();
+    $now = now_iso();
+    db_run(
+        'INSERT INTO albums (id, slug, title, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [$id, unique_slug($title), $title, $visibility === 'public' ? 'public' : 'private', $now, $now],
+    );
+    return find_album($id);
+}
+
+function update_album(array $album, array $input): array
+{
+    $visibility = ($input['visibility'] ?? $album['visibility']) === 'public' ? 'public' : 'private';
+    $title = trim((string) ($input['title'] ?? $album['title'])) ?: $album['title'];
+    $slug = trim((string) ($input['slug'] ?? '')) !== '' ? unique_slug((string) $input['slug'], $album['id']) : $album['slug'];
+    db_run(
+        'UPDATE albums SET title = ?, slug = ?, description = ?, visibility = ?, taken_at = ?, updated_at = ? WHERE id = ?',
+        [
+            $title,
+            $slug,
+            trim((string) ($input['description'] ?? $album['description'])),
+            $visibility,
+            array_key_exists('taken_at', $input) ? normalize_date($input['taken_at']) : $album['taken_at'],
+            now_iso(),
+            $album['id'],
+        ],
+    );
+    // Going private: pull the publicly served copies so old /media URLs stop working.
+    if ($visibility === 'private' && $album['visibility'] === 'public') {
+        foreach (album_photos($album['id']) as $photo) {
+            remove_dir(MEDIA_DIR . '/' . $photo['id']);
+        }
+    }
+    return find_album($album['id']);
+}
+
+function delete_album(array $album): void
+{
+    foreach (album_photos($album['id']) as $photo) {
+        delete_photo_files($photo);
+    }
+    db_run('DELETE FROM albums WHERE id = ?', [$album['id']]);
+}
+
+function set_album_cover(array $album, string $photoId): void
+{
+    db_run('UPDATE albums SET cover_photo_id = ?, updated_at = ? WHERE id = ?', [$photoId, now_iso(), $album['id']]);
+}
+
+// ── Photos ────────────────────────────────────────────────────────────────────
+
+function find_photo(string $id): ?array
+{
+    return db_one('SELECT * FROM photos WHERE id = ?', [$id]);
+}
+
+function find_photo_with_album(string $id): ?array
+{
+    return db_one(
+        'SELECT p.*, a.visibility AS album_visibility, a.slug AS album_slug FROM photos p JOIN albums a ON a.id = p.album_id WHERE p.id = ?',
+        [$id],
+    );
+}
+
+function update_photo(array $photo, array $input): array
+{
+    db_run('UPDATE photos SET title = ?, alt = ?, updated_at = ? WHERE id = ?', [
+        trim((string) ($input['title'] ?? $photo['title'])),
+        trim((string) ($input['alt'] ?? $photo['alt'])),
+        now_iso(),
+        $photo['id'],
+    ]);
+    return find_photo($photo['id']);
+}
+
+function delete_photo_files(array $photo): void
+{
+    @unlink(original_path($photo));
+    purge_variants($photo['id']);
+}
+
+function delete_photo(array $photo): void
+{
+    delete_photo_files($photo);
+    db_run('DELETE FROM photos WHERE id = ?', [$photo['id']]);
+    db_run('UPDATE albums SET cover_photo_id = NULL WHERE cover_photo_id = ?', [$photo['id']]);
+}
+
+/**
+ * Stores an uploaded file as a new photo in $album. The original is kept byte-for-byte;
+ * only the dashboard thumbnail is rendered now, other sizes on first request.
+ */
+function ingest_photo(array $album, string $tmpPath, string $originalName): array
+{
+    $info = @getimagesize($tmpPath);
+    $mime = $info['mime'] ?? '';
+    if (!$info || !isset(ACCEPTED_MIME[$mime])) {
+        throw new InvalidArgumentException('Not a supported image (JPEG, PNG or WebP).');
+    }
+    $sha1 = sha1_file($tmpPath);
+    if (db_one('SELECT id FROM photos WHERE album_id = ? AND sha1 = ?', [$album['id'], $sha1])) {
+        throw new InvalidArgumentException('Already in this album.');
+    }
+
+    $exif = read_exif($tmpPath, $mime);
+    [$width, $height] = [(int) $info[0], (int) $info[1]];
+    if (orientation_swaps_axes((int) ($exif['orientation'] ?? 1))) {
+        [$width, $height] = [$height, $width];
+    }
+
+    $photo = [
+        'id' => random_id(),
+        'album_id' => $album['id'],
+        'original_name' => mb_substr(basename($originalName), 0, 200),
+        'ext' => ACCEPTED_MIME[$mime],
+        'mime' => $mime,
+        'bytes' => (int) filesize($tmpPath),
+        'sha1' => $sha1,
+        'width' => $width,
+        'height' => $height,
+        'title' => '',
+        'alt' => '',
+        'taken_at' => exif_date_to_iso($exif['dateTimeOriginal'] ?? null),
+        'exif' => json_encode($exif, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        'flickr_photo_id' => null,
+        'created_at' => now_iso(),
+        'updated_at' => now_iso(),
+    ];
+
+    $dest = original_path($photo);
+    if (!is_dir(dirname($dest))) {
+        mkdir(dirname($dest), 0755, true);
+    }
+    if (!@rename($tmpPath, $dest)) {
+        throw new RuntimeException('Could not store the original file.');
+    }
+
+    db_run(
+        'INSERT INTO photos (' . implode(', ', array_keys($photo)) . ') VALUES (' . implode(', ', array_fill(0, count($photo), '?')) . ')',
+        array_values($photo),
+    );
+
+    try {
+        render_variant($photo, $dest, DASHBOARD_THUMB_WIDTH, 'webp', private_variant_path($photo['id'], DASHBOARD_THUMB_WIDTH, 'webp'));
+    } catch (Throwable $e) {
+        // Not fatal — the thumbnail is retried on first view.
+        error_log('[photo-api] thumbnail failed for ' . $photo['id'] . ': ' . $e->getMessage());
+    }
+    return find_photo($photo['id']);
+}
+
+// ── Chunked uploads ───────────────────────────────────────────────────────────
+
+function chunk_path(string $uploadId): string
+{
+    return STORAGE_DIR . "/chunks/$uploadId.part";
+}
+
+function cleanup_stale_uploads(): void
+{
+    $cutoff = gmdate('Y-m-d\TH:i:s\Z', time() - UPLOAD_STALE_SECONDS);
+    foreach (db_all('SELECT id FROM uploads WHERE created_at < ?', [$cutoff]) as $row) {
+        @unlink(chunk_path($row['id']));
+    }
+    db_run('DELETE FROM uploads WHERE created_at < ?', [$cutoff]);
+}
+
+function start_upload(array $album, string $name, int $size): string
+{
+    if ($size <= 0) {
+        throw new InvalidArgumentException('Empty file.');
+    }
+    cleanup_stale_uploads();
+    $id = random_id(12);
+    db_run('INSERT INTO uploads (id, album_id, original_name, size, created_at) VALUES (?, ?, ?, ?, ?)', [$id, $album['id'], $name, $size, now_iso()]);
+    touch(chunk_path($id));
+    return $id;
+}
+
+/** Appends the raw request body at $offset (must equal bytes received so far — chunks are sequential). */
+function append_upload_chunk(array $upload, int $offset): int
+{
+    if ($offset !== (int) $upload['received']) {
+        throw new InvalidArgumentException("Expected offset {$upload['received']}, got $offset.");
+    }
+    $in = fopen('php://input', 'rb');
+    $out = fopen(chunk_path($upload['id']), 'ab');
+    $written = stream_copy_to_stream($in, $out);
+    fclose($in);
+    fclose($out);
+    $received = $offset + (int) $written;
+    if ($received > (int) $upload['size']) {
+        throw new InvalidArgumentException('More data than announced.');
+    }
+    db_run('UPDATE uploads SET received = ? WHERE id = ?', [$received, $upload['id']]);
+    return $received;
+}
+
+function finish_upload(array $upload): array
+{
+    if ((int) $upload['received'] !== (int) $upload['size']) {
+        throw new InvalidArgumentException('Upload incomplete.');
+    }
+    $album = find_album($upload['album_id']);
+    $path = chunk_path($upload['id']);
+    db_run('DELETE FROM uploads WHERE id = ?', [$upload['id']]);
+    try {
+        return ingest_photo($album, $path, $upload['original_name']);
+    } finally {
+        @unlink($path);
+    }
+}

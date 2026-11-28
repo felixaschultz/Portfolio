@@ -1,0 +1,259 @@
+(() => {
+  "use strict";
+
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? "";
+  const UPLOAD_CONCURRENCY = 2;
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  async function action(name, data = {}, { query, body } = {}) {
+    const url = `/actions/${name}${query ? `?${new URLSearchParams(query)}` : ""}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "X-CSRF-Token": csrf,
+        "Content-Type": body ? "application/octet-stream" : "application/json",
+      },
+      body: body ?? JSON.stringify(data),
+    });
+    let json = {};
+    try {
+      json = await res.json();
+    } catch {
+      /* non-JSON error page */
+    }
+    if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+    return json;
+  }
+
+  let toastTimer;
+  function toast(message, isError = false) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle("is-error", isError);
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.hidden = true), isError ? 6000 : 2500);
+  }
+
+  function formData(form) {
+    return Object.fromEntries(new FormData(form).entries());
+  }
+
+  function formatBytes(bytes) {
+    const units = ["B", "KB", "MB", "GB"];
+    let i = 0;
+    while (bytes >= 1024 && i < units.length - 1) {
+      bytes /= 1024;
+      i++;
+    }
+    return `${bytes.toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
+  }
+
+  // ── Dialogs & forms ────────────────────────────────────────────────────────
+
+  document.addEventListener("click", (event) => {
+    const opener = event.target.closest("[data-open-dialog]");
+    if (opener) document.getElementById(opener.dataset.openDialog)?.showModal();
+    const closer = event.target.closest("[data-close-dialog]");
+    if (closer) closer.closest("dialog")?.close();
+  });
+
+  const formHandlers = {
+    "album-create": (result) => (location.href = result.url),
+    "album-update": () => location.reload(),
+    "photo-update": (result, form) => {
+      const card = document.querySelector(`[data-photo-id="${result.photo.id}"]`);
+      if (card) {
+        card.dataset.title = result.photo.title;
+        card.dataset.alt = result.photo.alt;
+        card.querySelector(".photo-name").textContent = result.photo.title || result.photo.original_name;
+      }
+      form.closest("dialog")?.close();
+      toast("Saved");
+    },
+  };
+
+  document.addEventListener("submit", async (event) => {
+    const form = event.target.closest("form[data-action]");
+    if (!form) return;
+    event.preventDefault();
+    const submit = form.querySelector('[type="submit"]');
+    submit && (submit.disabled = true);
+    try {
+      const result = await action(form.dataset.action, formData(form));
+      formHandlers[form.dataset.action]?.(result, form);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      submit && (submit.disabled = false);
+    }
+  });
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-album-delete]");
+    if (!button) return;
+    if (!confirm("Delete this album and all its photos (including the originals)? This can’t be undone.")) return;
+    try {
+      const result = await action("album-delete", { albumId: button.dataset.albumDelete });
+      location.href = result.url;
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  // ── Photo editing ──────────────────────────────────────────────────────────
+
+  const photoDialog = document.getElementById("photo-edit");
+  let activeCard = null;
+
+  function openPhoto(card) {
+    activeCard = card;
+    const form = photoDialog.querySelector("form");
+    const id = card.dataset.photoId;
+    form.photoId.value = id;
+    form.title.value = card.dataset.title;
+    form.alt.value = card.dataset.alt;
+    photoDialog.querySelector(".photo-edit-name").textContent = card.dataset.name;
+    photoDialog.querySelector(".photo-edit-meta").textContent = card.dataset.meta;
+    photoDialog.querySelector(".photo-edit-preview").src = card.querySelector("img").src;
+    photoDialog.querySelector('[data-photo-action="original"]').href = `/original/${id}`;
+    photoDialog.showModal();
+  }
+
+  document.addEventListener("click", async (event) => {
+    const trigger = event.target.closest("[data-photo-action]");
+    if (!trigger) return;
+    const kind = trigger.dataset.photoAction;
+
+    if (kind === "edit") {
+      openPhoto(trigger.closest(".photo-card"));
+      return;
+    }
+    if (!activeCard || kind === "original") return;
+
+    const albumId = document.getElementById("dropzone")?.dataset.albumId;
+    const photoId = activeCard.dataset.photoId;
+    try {
+      if (kind === "cover") {
+        await action("album-cover", { albumId, photoId });
+        document.querySelectorAll(".photo-thumb .badge").forEach((b) => b.remove());
+        activeCard.querySelector(".photo-thumb").insertAdjacentHTML("beforeend", '<span class="badge">Cover</span>');
+        toast("Cover updated");
+      }
+      if (kind === "delete") {
+        if (!confirm("Delete this photo, including the original file? This can’t be undone.")) return;
+        await action("photo-delete", { photoId });
+        activeCard.remove();
+        photoDialog.close();
+        toast("Photo deleted");
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  // ── Uploads ────────────────────────────────────────────────────────────────
+
+  const dropzone = document.getElementById("dropzone");
+  if (!dropzone) return;
+
+  const albumId = dropzone.dataset.albumId;
+  const queueEl = document.getElementById("upload-queue");
+  const grid = document.getElementById("photo-grid");
+  const fileInput = document.getElementById("file-input");
+  const accepted = new Set(["image/jpeg", "image/png", "image/webp"]);
+  const queue = [];
+  let active = 0;
+
+  function queueItem(file) {
+    const li = document.createElement("li");
+    li.className = "upload-item";
+    li.innerHTML = '<span class="name"></span><span class="status">Waiting</span><span class="progress"><span></span></span>';
+    li.querySelector(".name").textContent = `${file.name} · ${formatBytes(file.size)}`;
+    queueEl.append(li);
+    return {
+      setProgress: (fraction, label) => {
+        li.querySelector(".progress span").style.width = `${Math.round(fraction * 100)}%`;
+        li.querySelector(".status").textContent = label;
+      },
+      done: () => {
+        li.classList.add("is-done");
+        li.querySelector(".status").textContent = "Done";
+        setTimeout(() => li.remove(), 2500);
+      },
+      fail: (message) => {
+        li.classList.add("is-error");
+        li.querySelector(".status").textContent = message;
+      },
+    };
+  }
+
+  async function uploadFile(file, item) {
+    const { uploadId, chunkSize } = await action("upload-start", { albumId, name: file.name, size: file.size });
+    for (let offset = 0; offset < file.size; offset += chunkSize) {
+      const chunk = file.slice(offset, offset + chunkSize);
+      await action("upload-chunk", {}, { query: { uploadId, offset }, body: chunk });
+      item.setProgress(Math.min(1, (offset + chunk.size) / file.size) * 0.95, `${Math.round(((offset + chunk.size) / file.size) * 100)}%`);
+    }
+    item.setProgress(0.97, "Processing…");
+    const result = await action("upload-finish", { uploadId });
+    document.getElementById("grid-empty")?.remove();
+    grid.insertAdjacentHTML("beforeend", result.html);
+    grid.lastElementChild?.classList.add("is-new");
+    item.setProgress(1, "Done");
+  }
+
+  function pump() {
+    while (active < UPLOAD_CONCURRENCY && queue.length) {
+      const { file, item } = queue.shift();
+      active++;
+      uploadFile(file, item)
+        .then(() => item.done())
+        .catch((err) => item.fail(err.message))
+        .finally(() => {
+          active--;
+          pump();
+        });
+    }
+  }
+
+  function enqueue(files) {
+    for (const file of files) {
+      if (!accepted.has(file.type)) {
+        queueItem(file).fail("Skipped — not JPEG, PNG or WebP");
+        continue;
+      }
+      queue.push({ file, item: queueItem(file) });
+    }
+    pump();
+  }
+
+  fileInput.addEventListener("change", () => {
+    enqueue([...fileInput.files]);
+    fileInput.value = "";
+  });
+
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    dragDepth++;
+    dropzone.classList.add("is-over");
+  });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dropzone.classList.remove("is-over");
+  });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    dropzone.classList.remove("is-over");
+    if (e.dataTransfer?.files.length) enqueue([...e.dataTransfer.files]);
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (active || queue.length) e.preventDefault();
+  });
+})();

@@ -26,6 +26,13 @@ import {
   framingFromImageSource,
 } from "../lib/home-favorite-framing";
 import { fetchAlbumPhotos, type FlickrPhoto } from "../lib/flickr";
+import {
+  fetchLibraryAlbumPhotos,
+  fetchLibraryAlbums,
+  libraryThumbUrl,
+  type LibraryAlbum,
+  type LibraryPhoto,
+} from "../lib/photo-library";
 import { HomeFavoriteFramingEditor } from "./HomeFavoriteFramingEditor";
 import { HomeFavoriteStackPoseEditor } from "./HomeFavoriteStackPoseEditor";
 import {
@@ -38,7 +45,7 @@ import {
   resolveStackPose,
 } from "../lib/home-favorite-stack";
 
-/** Flickr has no server-side crop, so default to no zoom (unlike the Sanity default's slight zoom). */
+/** Flickr and the photo library have no server-side crop, so default to no zoom (unlike the Sanity default's slight zoom). */
 const FLICKR_DEFAULT_FRAMING: HomeFavoriteFraming = { x: 0.5, y: 0.5, width: 1, height: 1 };
 
 const MAX_FAVORITES = 5;
@@ -104,7 +111,20 @@ type PickValue = {
   flickrSecret?: string;
   flickrPhotoUrl?: string;
   flickrThumbUrl?: string;
+  libraryAlbumSlug?: string;
+  libraryAlbumTitle?: string;
+  libraryPhotoId?: string;
+  libraryPhotoUrl?: string;
+  librarySrcSet?: string;
+  libraryThumbUrl?: string;
+  libraryBlurUrl?: string;
+  libraryAlt?: string;
 };
+
+/** Library and Flickr picks are framed with CSS (no server-side crop), unlike Sanity images. */
+function isUrlPick(pick: PickValue): boolean {
+  return Boolean(pick.flickrPhotoId || pick.libraryPhotoId);
+}
 
 type GalleryListItem = {
   _id: string;
@@ -252,6 +272,15 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
   const [flickrPhotosLoading, setFlickrPhotosLoading] = useState(false);
   const [flickrPhotosError, setFlickrPhotosError] = useState<string | null>(null);
 
+  // ── Photo library state ─────────────────────────────────────────────────────
+  const [libraryAlbums, setLibraryAlbums] = useState<LibraryAlbum[]>([]);
+  const [libraryAlbumsLoading, setLibraryAlbumsLoading] = useState(true);
+  const [libraryAlbumsError, setLibraryAlbumsError] = useState<string | null>(null);
+  const [activeLibrarySlug, setActiveLibrarySlug] = useState<string | null>(null);
+  const [libraryPhotos, setLibraryPhotos] = useState<LibraryPhoto[]>([]);
+  const [libraryPhotosLoading, setLibraryPhotosLoading] = useState(false);
+  const [libraryPhotosError, setLibraryPhotosError] = useState<string | null>(null);
+
   // ── Photo browser (sidebar) ───────────────────────────────────────────────
   const [browserOpen, setBrowserOpen] = useState(false);
 
@@ -272,14 +301,17 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
       (row): row is PickValue =>
         Boolean(row && typeof row === "object" && row._key) &&
         (Boolean(row.gallery?._ref && row.imageKey) ||
-          Boolean(row.flickrPhotoId && row.flickrServer && row.flickrSecret)),
+          Boolean(row.flickrPhotoId && row.flickrServer && row.flickrSecret) ||
+          Boolean(row.libraryPhotoId && row.libraryPhotoUrl)),
     );
   }, [props.value]);
 
   const selectedSet = useMemo(() => {
     const keys = new Set<string>();
     for (const p of picks) {
-      if (p.flickrPhotoId) {
+      if (p.libraryPhotoId) {
+        keys.add(`library:${p.libraryPhotoId}`);
+      } else if (p.flickrPhotoId) {
         keys.add(`flickr:${p.flickrPhotoId}`);
       } else if (p.gallery?._ref && p.imageKey) {
         keys.add(`${p.gallery._ref}:${p.imageKey}`);
@@ -408,6 +440,47 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
     return () => { cancelled = true; };
   }, [activeFlickrAlbumId, preferLargeFlickr, client]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLibraryAlbumsLoading(true);
+    setLibraryAlbumsError(null);
+    fetchLibraryAlbums()
+      .then((albums) => {
+        if (!cancelled) setLibraryAlbums(albums);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLibraryAlbumsError(err instanceof Error ? err.message : "Failed to load the photo library.");
+      })
+      .finally(() => {
+        if (!cancelled) setLibraryAlbumsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!activeLibrarySlug) {
+      setLibraryPhotos([]);
+      setLibraryPhotosError(null);
+      return;
+    }
+    const slug = activeLibrarySlug;
+    let cancelled = false;
+    setLibraryPhotosLoading(true);
+    setLibraryPhotosError(null);
+    setLibraryPhotos([]);
+    fetchLibraryAlbumPhotos(slug)
+      .then((photos) => {
+        if (!cancelled) setLibraryPhotos(photos);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLibraryPhotosError(err instanceof Error ? err.message : "Failed to load photos.");
+      })
+      .finally(() => {
+        if (!cancelled) setLibraryPhotosLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [activeLibrarySlug]);
+
   // ── Write helpers ──────────────────────────────────────────────────────────
   const writePicks = useCallback(
     (next: PickValue[]) => { props.onChange(PatchEvent.from(set(next))); },
@@ -453,7 +526,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
 
   const resetPickFraming = useCallback(
     (pick: PickValue) => {
-      if (pick.flickrPhotoId) {
+      if (isUrlPick(pick)) {
         updatePickFraming(pick._key, FLICKR_DEFAULT_FRAMING);
         return;
       }
@@ -516,6 +589,34 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
     [useStackUI, max, picks, selectedSet, writePicks],
   );
 
+  const toggleLibrary = useCallback(
+    (album: LibraryAlbum, photo: LibraryPhoto) => {
+      if (selectedSet.has(`library:${photo.id}`)) {
+        writePicks(picks.filter((p) => p.libraryPhotoId !== photo.id));
+        return;
+      }
+      if (picks.length >= max) return;
+      const nextIndex = picks.length;
+      writePicks([
+        ...picks,
+        {
+          _key: crypto.randomUUID(),
+          libraryAlbumSlug: album.slug,
+          libraryAlbumTitle: album.title,
+          libraryPhotoId: photo.id,
+          libraryPhotoUrl: photo.fullSrc,
+          librarySrcSet: photo.fullSrcSet,
+          libraryThumbUrl: libraryThumbUrl(photo),
+          libraryBlurUrl: photo.blurSrc,
+          ...(photo.alt || photo.title ? { libraryAlt: photo.alt ?? photo.title ?? undefined } : {}),
+          framing: FLICKR_DEFAULT_FRAMING,
+          ...(useStackUI ? { stackPose: defaultStackPose(nextIndex, nextIndex + 1) } : {}),
+        },
+      ]);
+    },
+    [useStackUI, max, picks, selectedSet, writePicks],
+  );
+
   // ── Filtered lists ─────────────────────────────────────────────────────────
   const filteredGalleryList = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -535,6 +636,12 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
     );
   }, [filter, flickrAlbumList]);
 
+  const filteredLibraryAlbums = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return libraryAlbums;
+    return libraryAlbums.filter((a) => a.title.toLowerCase().includes(q) || a.slug.includes(q));
+  }, [filter, libraryAlbums]);
+
   const activeImages = useMemo(
     () => (activeGallery?.images ?? []).filter((row) => row?._key && row.image),
     [activeGallery],
@@ -542,18 +649,22 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
 
   // ── Resolve helpers ────────────────────────────────────────────────────────
   function resolvePickImage(pick: PickValue): SanityImageSource | undefined {
-    if (pick.flickrPhotoId) return undefined;
+    if (isUrlPick(pick)) return undefined;
     const gallery = pickGalleries.find((g) => g._id === pick.gallery?._ref);
     return gallery?.images?.find((img) => img._key === pick.imageKey)?.image;
   }
 
   function resolvePickThumb(pick: PickValue): string | null {
+    if (pick.libraryPhotoId) return pick.libraryThumbUrl ?? pick.libraryPhotoUrl ?? null;
     if (pick.flickrPhotoId) return flickrThumbFromPick(pick);
     return buildThumbUrl(client, resolvePickImage(pick), pick.framing ?? null, thumbW, thumbH);
   }
 
   function resolvePickLabel(pick: PickValue, index: number): string {
     const prefix = `#${index + 1}`;
+    if (pick.libraryPhotoId) {
+      return `${prefix} · Library: ${pick.libraryAlbumTitle ?? pick.libraryAlbumSlug ?? "photo"}`;
+    }
     if (pick.flickrPhotoId) {
       const album = flickrAlbumList.find((a) => a.flickrAlbumId === pick.flickrAlbumId);
       return `${prefix} · Flickr: ${album ? flickrAlbumLabel(album) : pick.flickrAlbumId ?? "photo"}`;
@@ -564,7 +675,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
 
   function pickFraming(pick: PickValue): HomeFavoriteFraming {
     if (pick.framing) return pick.framing;
-    if (pick.flickrPhotoId) return FLICKR_DEFAULT_FRAMING;
+    if (isUrlPick(pick)) return FLICKR_DEFAULT_FRAMING;
     return framingFromImageSource(resolvePickImage(pick));
   }
 
@@ -576,10 +687,14 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
   const stackPreviewCards = useMemo((): HomeFavoriteStackPreviewCard[] => {
     return picks.map((pick, index) => {
       const framing = pickFraming(pick);
-      const imageUrl = pick.flickrPhotoId
-        ? flickrThumbFromPick(pick)
-        : buildThumbUrl(client, resolvePickImage(pick), pick.framing, 296, 370);
-      const caption = pick.flickrPhotoId
+      const imageUrl = pick.libraryPhotoId
+        ? (pick.libraryThumbUrl ?? pick.libraryPhotoUrl ?? null)
+        : pick.flickrPhotoId
+          ? flickrThumbFromPick(pick)
+          : buildThumbUrl(client, resolvePickImage(pick), pick.framing, 296, 370);
+      const caption = pick.libraryPhotoId
+        ? `Library: ${pick.libraryAlbumTitle ?? pick.libraryAlbumSlug ?? "photo"}`
+        : pick.flickrPhotoId
         ? (() => {
             const album = flickrAlbumList.find((a) => a.flickrAlbumId === pick.flickrAlbumId);
             return `Flickr: ${album ? flickrAlbumLabel(album) : (pick.flickrAlbumId ?? "photo")}`;
@@ -688,6 +803,80 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
           })}
         </Grid>
       </Stack>
+    );
+  }
+
+  function renderLibraryPhotoGrid(album: LibraryAlbum) {
+    if (libraryPhotosLoading || activeLibrarySlug !== album.slug) {
+      return (
+        <Flex align="center" gap={2} padding={3}>
+          <Spinner muted />
+          <Text size={1} muted>Loading library photos…</Text>
+        </Flex>
+      );
+    }
+    if (libraryPhotosError) {
+      return (
+        <Card padding={3} radius={2} tone="critical">
+          <Text size={1}>{libraryPhotosError}</Text>
+        </Card>
+      );
+    }
+    if (libraryPhotos.length === 0) {
+      return <Text size={1} muted>No photos in this album.</Text>;
+    }
+    return (
+      <Grid columns={[4, 5, 6]} gap={2}>
+        {libraryPhotos.map((photo) => {
+          const selected = selectedSet.has(`library:${photo.id}`);
+          const order = picks.findIndex((p) => p.libraryPhotoId === photo.id);
+          const atMax = picks.length >= max && !selected;
+          return (
+            <button
+              key={photo.id}
+              type="button"
+              disabled={atMax}
+              onClick={() => toggleLibrary(album, photo)}
+              style={{
+                padding: 0,
+                border: "none",
+                background: "none",
+                cursor: atMax ? "not-allowed" : "pointer",
+                opacity: atMax ? 0.4 : 1,
+                borderRadius: 6,
+                overflow: "hidden",
+              }}
+              aria-pressed={selected}
+              title={photo.title || undefined}
+            >
+              <Card padding={0} radius={2} tone={selected ? "positive" : "default"}>
+                <Box style={{ aspectRatio: thumbAspect, position: "relative" }}>
+                  <img
+                    src={libraryThumbUrl(photo, 320)}
+                    alt={photo.alt || photo.title || ""}
+                    loading="lazy"
+                    decoding="async"
+                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                  />
+                  {selected ? (
+                    <Box
+                      style={{
+                        position: "absolute", top: 4, right: 4,
+                        width: 20, height: 20, borderRadius: 999,
+                        background: "var(--card-positive-fg-color)",
+                        color: "white", fontSize: 10, fontWeight: 700,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                      }}
+                    >
+                      {order + 1}
+                    </Box>
+                  ) : null}
+                </Box>
+              </Card>
+            </button>
+          );
+        })}
+      </Grid>
     );
   }
 
@@ -946,7 +1135,11 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
               </Text>
               {picks.map((pick, index) => {
                 const image = resolvePickImage(pick);
-                const imageUrl = pick.flickrPhotoId ? pick.flickrPhotoUrl : undefined;
+                const imageUrl = pick.libraryPhotoId
+                  ? pick.libraryPhotoUrl
+                  : pick.flickrPhotoId
+                    ? pick.flickrPhotoUrl
+                    : undefined;
                 return (
                   <Card key={`crop-${pick._key}`} padding={3} radius={2} border tone="transparent">
                     <HomeFavoriteFramingEditor
@@ -1004,7 +1197,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                   <Stack space={4}>
                     <TextInput
                       icon={SearchIcon}
-                      placeholder="Search galleries and Flickr albums…"
+                      placeholder="Search library, galleries and Flickr albums…"
                       value={filter}
                       onChange={(e) => setFilter(e.currentTarget.value)}
                     />
@@ -1013,6 +1206,58 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                       <Card padding={3} radius={2} tone="critical">
                         <Text size={1}>{listError}</Text>
                       </Card>
+                    ) : null}
+
+                    {/* Photo library (public albums) */}
+                    {libraryAlbumsLoading ? (
+                      <Flex align="center" gap={2}>
+                        <Spinner muted />
+                        <Text size={1} muted>Loading photo library…</Text>
+                      </Flex>
+                    ) : libraryAlbumsError ? (
+                      <Card padding={3} radius={2} tone="caution">
+                        <Text size={1}>{libraryAlbumsError}</Text>
+                      </Card>
+                    ) : filteredLibraryAlbums.length > 0 ? (
+                      <Stack space={1}>
+                        <Text size={0} muted weight="semibold" style={{ paddingLeft: 4, paddingBottom: 4, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                          Photo library
+                        </Text>
+                        <Card padding={2} radius={2} border tone="transparent">
+                          <Stack space={1}>
+                            {filteredLibraryAlbums.map((album) => {
+                              const open = activeLibrarySlug === album.slug;
+                              return (
+                                <Box key={album.slug}>
+                                  <Button
+                                    mode="bleed"
+                                    tone={open ? "primary" : "default"}
+                                    onClick={() => {
+                                      setActiveLibrarySlug(open ? null : album.slug);
+                                      setActiveGalleryId(null);
+                                      setActiveFlickrAlbumId(null);
+                                    }}
+                                    style={{ width: "100%", justifyContent: "flex-start" }}
+                                  >
+                                    <Flex align="center" gap={2} style={{ width: "100%" }}>
+                                      <Text muted>{open ? <ChevronDownIcon /> : <ChevronRightIcon />}</Text>
+                                      <Text size={1} weight="medium">{album.title}</Text>
+                                      <Text size={0} muted style={{ marginLeft: "auto" }}>
+                                        {album.photoCount} photos
+                                      </Text>
+                                    </Flex>
+                                  </Button>
+                                  {open ? (
+                                    <Box paddingLeft={3} paddingTop={2} paddingBottom={3}>
+                                      {renderLibraryPhotoGrid(album)}
+                                    </Box>
+                                  ) : null}
+                                </Box>
+                              );
+                            })}
+                          </Stack>
+                        </Card>
+                      </Stack>
                     ) : null}
 
                     {/* Sanity galleries */}
@@ -1038,6 +1283,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                                     onClick={() => {
                                       setActiveGalleryId(open ? null : gallery._id);
                                       setActiveFlickrAlbumId(null);
+                                      setActiveLibrarySlug(null);
                                     }}
                                     style={{ width: "100%", justifyContent: "flex-start" }}
                                   >
@@ -1085,6 +1331,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                                     onClick={() => {
                                       setActiveFlickrAlbumId(open ? null : album.flickrAlbumId);
                                       setActiveGalleryId(null);
+                                      setActiveLibrarySlug(null);
                                     }}
                                     style={{ width: "100%", justifyContent: "flex-start" }}
                                   >
@@ -1107,8 +1354,8 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                       </Stack>
                     ) : null}
 
-                    {!activeGalleryId && !activeFlickrAlbumId ? (
-                      <Text size={1} muted>Expand a gallery or Flickr album above to browse and select photos.</Text>
+                    {!activeGalleryId && !activeFlickrAlbumId && !activeLibrarySlug ? (
+                      <Text size={1} muted>Expand an album above to browse and select photos.</Text>
                     ) : null}
                   </Stack>
                 </Box>

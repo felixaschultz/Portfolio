@@ -983,6 +983,14 @@ const HOME_PAGE_PHOTO_ROW_PROJECTION = `{
   flickrSecret,
   flickrPhotoUrl,
   flickrThumbUrl,
+  libraryAlbumSlug,
+  libraryAlbumTitle,
+  libraryPhotoId,
+  libraryPhotoUrl,
+  librarySrcSet,
+  libraryThumbUrl,
+  libraryBlurUrl,
+  libraryAlt,
   "slug": gallery->slug.current,
   "title": gallery->title,
   "imageRow": gallery->images[_key == ^.imageKey][0] {
@@ -1054,7 +1062,63 @@ type HomePageFavoriteRow = {
   flickrSecret?: string;
   flickrPhotoUrl?: string;
   flickrThumbUrl?: string;
+  libraryAlbumSlug?: string;
+  libraryAlbumTitle?: string;
+  libraryPhotoId?: string;
+  libraryPhotoUrl?: string;
+  librarySrcSet?: string;
+  libraryThumbUrl?: string;
+  libraryBlurUrl?: string;
+  libraryAlt?: string;
 };
+
+type LibraryPickImage = {
+  _key: string;
+  imageUrl: string;
+  imageSrcSet: string;
+  imageBlurUrl?: string;
+  imageObjectPosition: string;
+  imageScale?: number;
+  alt?: string;
+  gallerySlug: string;
+  galleryTitle: LocalizedString;
+};
+
+/**
+ * Albums the current request may show, by slug — library picks from albums that went private
+ * (or were deleted) are skipped, since their public image URLs stop working.
+ */
+async function libraryAlbumTitlesFor(rows: HomePageFavoriteRow[]): Promise<Map<string, string>> {
+  if (!rows.some((row) => row.libraryPhotoId)) return new Map();
+  return new Map((await photoLibrary.fetchLibraryAlbums()).map((a) => [a.slug, a.title]));
+}
+
+/** A photo picked from the self-hosted library: fixed-size variants, framed with CSS like Flickr. */
+function libraryPickImage(
+  row: HomePageFavoriteRow,
+  albumTitles: Map<string, string>,
+  label: string,
+): LibraryPickImage | null {
+  const { libraryPhotoId: id, libraryPhotoUrl: url, libraryAlbumSlug: slug } = row;
+  if (!id || !url || !slug) return null;
+  if (!albumTitles.has(slug)) {
+    console.warn(`[sanity] ${label}: skipping library photo ${id} — album ${slug} is no longer public`);
+    return null;
+  }
+  const framing = normalizeHomeFavoriteFraming(row.framing) ?? { x: 0.5, y: 0.5, width: 1, height: 1 };
+  const title = albumTitles.get(slug) || row.libraryAlbumTitle || slug;
+  return {
+    _key: `library-${id}`,
+    imageUrl: url,
+    imageSrcSet: row.librarySrcSet || `${url} 2048w`,
+    imageBlurUrl: row.libraryBlurUrl,
+    imageObjectPosition: `${Math.round(framing.x * 100)}% ${Math.round(framing.y * 100)}%`,
+    imageScale: flickrZoomScale(framing),
+    alt: row.libraryAlt,
+    gallerySlug: slug,
+    galleryTitle: { en: title, da: title, de: title },
+  };
+}
 
 export async function fetchHomeFavoritePhotos(): Promise<HomeFavoritePhoto[]> {
   const widths = [480, 720, 1080, 1440, 1920] as const;
@@ -1086,10 +1150,17 @@ export async function fetchHomeFavoritePhotos(): Promise<HomeFavoritePhoto[]> {
     const flickrAlbumTitles = needsFlickrTitles
       ? new Map((await fetchFlickrAlbums()).map((a) => [a.id, a.title]))
       : new Map<string, string>();
+    const libraryAlbumTitles = await libraryAlbumTitlesFor(rows);
 
     for (const row of rows) {
       if (out.length >= MAX_HOME_FAVORITES) break;
       const stackIndex = out.length;
+
+      if (row.libraryPhotoId) {
+        const photo = libraryPickImage(row, libraryAlbumTitles, "fetchHomeFavoritePhotos");
+        if (photo) out.push({ ...photo, stackPose: resolveStackPose(row.stackPose, stackIndex, total) });
+        continue;
+      }
 
       if (row.flickrPhotoId && row.flickrServer && row.flickrSecret) {
         if (row.flickrAlbumId && !flickrAlbumTitles.has(row.flickrAlbumId)) {
@@ -1232,9 +1303,16 @@ export async function fetchHomeSpotlightSlides(): Promise<HomeSpotlightSlide[]> 
     const flickrAlbumTitles = needsFlickrTitles
       ? new Map((await fetchFlickrAlbums()).map((a) => [a.id, a.title]))
       : new Map<string, string>();
+    const libraryAlbumTitles = await libraryAlbumTitlesFor(rows);
 
     for (const row of rows) {
       if (out.length >= MAX_HOME_SPOTLIGHT_SLIDES) break;
+
+      if (row.libraryPhotoId) {
+        const photo = libraryPickImage(row, libraryAlbumTitles, "fetchHomeSpotlightSlides");
+        if (photo) out.push(photo);
+        continue;
+      }
 
       if (row.flickrPhotoId && row.flickrServer && row.flickrSecret) {
         if (row.flickrAlbumId && !flickrAlbumTitles.has(row.flickrAlbumId)) {
@@ -1358,9 +1436,16 @@ export async function fetchHomeSelectedWork(): Promise<HomeSelectedWorkPhoto[]> 
     const flickrAlbumTitles = needsFlickrTitles
       ? new Map((await fetchFlickrAlbums()).map((a) => [a.id, a.title]))
       : new Map<string, string>();
+    const libraryAlbumTitles = await libraryAlbumTitlesFor(rows);
 
     for (const row of rows) {
       if (out.length >= MAX_HOME_SELECTED_WORK) break;
+
+      if (row.libraryPhotoId) {
+        const photo = libraryPickImage(row, libraryAlbumTitles, "fetchHomeSelectedWork");
+        if (photo) out.push(photo);
+        continue;
+      }
 
       if (row.flickrPhotoId && row.flickrServer && row.flickrSecret) {
         if (row.flickrAlbumId && !flickrAlbumTitles.has(row.flickrAlbumId)) {
@@ -1469,6 +1554,12 @@ async function fetchSingleHeroPhoto(
       "./image.server"
     );
     const { flickrStaticUrl, fetchFlickrAlbums } = flickrLib;
+
+    if (row.libraryPhotoId) {
+      const photo = libraryPickImage(row, await libraryAlbumTitlesFor([row]), label);
+      if (!photo) return null;
+      return { src: photo.imageUrl, srcSet: photo.imageSrcSet, blurSrc: photo.imageBlurUrl, sizes: "100vw" };
+    }
 
     if (row.flickrPhotoId && row.flickrServer && row.flickrSecret) {
       if (row.flickrAlbumId) {

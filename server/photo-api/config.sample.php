@@ -20,6 +20,10 @@ return [
     // One-time token for /setup?token=… (creating the admin login). Clear it after setup if you like.
     'setup_token' => '',
 
+    // Signs album-invite requests to the site, which sends the emails. Same value as the site's
+    // PHOTO_LIBRARY_INVITE_SECRET. Leave empty to turn invite emails off.
+    'invite_secret' => '',
+
     'site_name' => 'Photo library',
 
     // Portfolio site — the dashboard reads its categories and tags from /api/gallery-taxonomy.

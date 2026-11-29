@@ -180,6 +180,59 @@ function album_shared_with(array $album): array
     return json_decode($album['shared_with'] ?? '[]', true) ?: [];
 }
 
+const INVITE_LOCALES = ['da', 'en', 'de'];
+
+/**
+ * Asks the portfolio site to email an album invite to $emails (it sends through its own mail
+ * provider). Signed with `invite_secret`, which the site has as PHOTO_LIBRARY_INVITE_SECRET; the
+ * site also checks with this library that each address really is on the album's share list.
+ * Returns how many invites went out; throws with a readable message otherwise.
+ */
+function send_share_invites(array $album, array $emails, string $locale): int
+{
+    $secret = (string) config('invite_secret', '');
+    if (strlen($secret) < 32) {
+        throw new RuntimeException('Invites aren’t set up — add invite_secret to config.php (and PHOTO_LIBRARY_INVITE_SECRET on the site).');
+    }
+    $emails = array_values(array_intersect(normalize_emails($emails), album_shared_with($album)));
+    if (!$emails) {
+        return 0;
+    }
+    $body = json_encode([
+        'album' => $album['slug'],
+        'emails' => $emails,
+        'locale' => in_array($locale, INVITE_LOCALES, true) ? $locale : 'da',
+    ]);
+    $timestamp = time();
+    $signature = hash_hmac('sha256', "$timestamp.$body", $secret);
+    $url = rtrim((string) config('site_url', 'https://www.felix-schultz.net'), '/') . '/api/library/invite';
+
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('Sending invites needs the curl extension.');
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $body,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_USERAGENT => 'photo-api (+' . base_url() . ')',
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            "X-Library-Signature: t=$timestamp,s=$signature",
+        ],
+    ]);
+    $response = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = $response === false ? curl_error($ch) : '';
+    $data = is_string($response) ? json_decode($response, true) : null;
+    if ($status !== 200 || !is_array($data)) {
+        throw new RuntimeException('Invite email failed: ' . ($data['error'] ?? ($error ?: "site answered HTTP $status")));
+    }
+    return (int) ($data['sent'] ?? 0);
+}
+
 /** Albums shared with $email (any visibility), newest first, with photo counts and covers. */
 function albums_shared_with(string $email): array
 {

@@ -9,7 +9,7 @@ export type ShopDownloadEmailContent = {
   downloadUrl: string;
 };
 
-const BRAND = {
+export const BRAND = {
   pageBg: "#e8f0ef",
   cardBg: "#ffffff",
   headerBg: "#0a0f0e",
@@ -29,7 +29,6 @@ export function buildShopDownloadEmail(content: ShopDownloadEmailContent): {
 } {
   const { locale, galleryTitle, imageCount, downloadUrl } = content;
   const siteUrl = getSiteUrl();
-  const logoUrl = `${siteUrl}/assets/logo-mark.svg`;
 
   const subject = shopT(locale, "downloadEmail.subject", { gallery: galleryTitle });
   const readyKey = imageCount === 1 ? "downloadEmail.ready_one" : "downloadEmail.ready_other";
@@ -44,7 +43,53 @@ export function buildShopDownloadEmail(content: ShopDownloadEmailContent): {
     "\n",
   );
 
-  const html = `<!DOCTYPE html>
+  const html = brandedEmailHtml({ locale, subject, preheader: ready, tagline, body: `          <!-- Body -->
+          <tr>
+            <td class="email-pad" style="padding:32px 32px 8px;">
+              <p style="margin:0 0 16px;font-size:18px;font-weight:600;line-height:1.35;color:${BRAND.text};">${escapeHtml(thanks)}</p>
+              <p style="margin:0 0 28px;font-size:16px;line-height:1.55;color:${BRAND.text};">${escapeHtml(ready)}</p>
+              <!-- Bulletproof button -->
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
+                <tr>
+                  <td align="center" bgcolor="${BRAND.buttonBg}" style="border-radius:8px;background-color:${BRAND.buttonBg};">
+                    <a href="${escapeHtml(downloadUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:600;line-height:1.2;color:${BRAND.buttonText};background-color:${BRAND.buttonBg};border-radius:8px;text-decoration:none;mso-padding-alt:0;">
+                      <!--[if mso]><i style="letter-spacing:28px;mso-font-width:-100%;mso-text-raise:24pt">&nbsp;</i><![endif]-->
+                      <span style="color:${BRAND.buttonText};">${escapeHtml(cta)}</span>
+                      <!--[if mso]><i style="letter-spacing:28px;mso-font-width:-100%">&nbsp;</i><![endif]-->
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:${BRAND.muted};">${escapeHtml(expiry)}</p>
+              <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${BRAND.muted};">${escapeHtml(fallback)}</p>
+              <p style="margin:0 0 24px;font-size:13px;line-height:1.5;word-break:break-all;">
+                <a href="${escapeHtml(downloadUrl)}" style="color:${BRAND.link};text-decoration:underline;">${escapeHtml(downloadUrl)}</a>
+              </p>
+            </td>
+          </tr>
+` });
+
+  return { subject, html, text };
+}
+
+/** The branded email shell (header with logo, white card, footer); `body` is the card's inner rows. */
+export function brandedEmailHtml({
+  locale,
+  subject,
+  preheader,
+  tagline,
+  body,
+}: {
+  locale: Locale;
+  subject: string;
+  /** Hidden preview text shown by mail clients next to the subject. */
+  preheader: string;
+  tagline: string;
+  body: string;
+}): string {
+  const siteUrl = getSiteUrl();
+  const logoUrl = `${siteUrl}/assets/logo-mark.svg`;
+  return `<!DOCTYPE html>
 <html lang="${locale}" xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
@@ -73,7 +118,7 @@ export function buildShopDownloadEmail(content: ShopDownloadEmailContent): {
   </style>
 </head>
 <body style="margin:0;padding:0;background-color:${BRAND.pageBg};font-family:'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,Roboto,'Helvetica Neue',Arial,sans-serif;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${BRAND.pageBg};font-size:1px;line-height:1px;">${escapeHtml(ready)}</div>
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${BRAND.pageBg};font-size:1px;line-height:1px;">${escapeHtml(preheader)}</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${BRAND.pageBg};">
     <tr>
       <td align="center" style="padding:32px 16px;">
@@ -103,31 +148,7 @@ export function buildShopDownloadEmail(content: ShopDownloadEmailContent): {
               </table>
             </td>
           </tr>
-          <!-- Body -->
-          <tr>
-            <td class="email-pad" style="padding:32px 32px 8px;">
-              <p style="margin:0 0 16px;font-size:18px;font-weight:600;line-height:1.35;color:${BRAND.text};">${escapeHtml(thanks)}</p>
-              <p style="margin:0 0 28px;font-size:16px;line-height:1.55;color:${BRAND.text};">${escapeHtml(ready)}</p>
-              <!-- Bulletproof button -->
-              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
-                <tr>
-                  <td align="center" bgcolor="${BRAND.buttonBg}" style="border-radius:8px;background-color:${BRAND.buttonBg};">
-                    <a href="${escapeHtml(downloadUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:600;line-height:1.2;color:${BRAND.buttonText};background-color:${BRAND.buttonBg};border-radius:8px;text-decoration:none;mso-padding-alt:0;">
-                      <!--[if mso]><i style="letter-spacing:28px;mso-font-width:-100%;mso-text-raise:24pt">&nbsp;</i><![endif]-->
-                      <span style="color:${BRAND.buttonText};">${escapeHtml(cta)}</span>
-                      <!--[if mso]><i style="letter-spacing:28px;mso-font-width:-100%">&nbsp;</i><![endif]-->
-                    </a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:${BRAND.muted};">${escapeHtml(expiry)}</p>
-              <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${BRAND.muted};">${escapeHtml(fallback)}</p>
-              <p style="margin:0 0 24px;font-size:13px;line-height:1.5;word-break:break-all;">
-                <a href="${escapeHtml(downloadUrl)}" style="color:${BRAND.link};text-decoration:underline;">${escapeHtml(downloadUrl)}</a>
-              </p>
-            </td>
-          </tr>
-          <!-- Footer -->
+${body}          <!-- Footer -->
           <tr>
             <td class="email-pad" style="padding:20px 32px 28px;border-top:1px solid ${BRAND.border};background-color:#f6faf9;">
               <p style="margin:0;font-size:13px;line-height:1.5;color:${BRAND.muted};">
@@ -142,11 +163,9 @@ export function buildShopDownloadEmail(content: ShopDownloadEmailContent): {
   </table>
 </body>
 </html>`;
-
-  return { subject, html, text };
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

@@ -1,7 +1,14 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
-type AccountSignInProps = { clientId: string };
+type AccountSignInProps = {
+  clientId: string;
+  type?: "signin" | "signup";
+  email?: string;
+  invite?: string;
+  label?: string;
+  variant?: "primary" | "ghost";
+};
 
 /** SSR-safe shell — the Intastellar SDK touches window/document, so it loads after mount. */
 export function AccountSignIn(props: AccountSignInProps) {
@@ -16,8 +23,8 @@ export function AccountSignIn(props: AccountSignInProps) {
 
   if (!SignIn) {
     return (
-      <button type="button" className="btn-primary" disabled aria-busy="true">
-        {t("account.signIn")}
+      <button type="button" className={props.variant === "ghost" ? "btn-ghost" : "btn-primary"} disabled aria-busy="true">
+        {props.label ?? t("account.signIn")}
       </button>
     );
   }

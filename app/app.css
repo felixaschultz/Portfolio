@@ -4726,3 +4726,10 @@ body {
   gap: 1.25rem;
   pointer-events: auto;
 }
+
+.account-split__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+}

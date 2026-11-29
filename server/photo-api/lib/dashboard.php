@@ -170,7 +170,23 @@ function handle_action(string $name): never
                 $album = create_album((string) ($input['title'] ?? ''), (string) ($input['visibility'] ?? 'private'));
                 json_response(['album' => $album, 'url' => '/albums/' . $album['id']]);
             case 'album-update':
-                json_response(['album' => update_album($albumFrom(), $input)]);
+                $album = $albumFrom();
+                $sharedBefore = album_shared_with($album);
+                $album = update_album($album, $input);
+                $result = ['album' => $album];
+                $added = array_values(array_diff(album_shared_with($album), $sharedBefore));
+                if ($added && filter_var($input['send_invites'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    // The album is saved either way; a mail problem only comes back as a message.
+                    try {
+                        $result['invited'] = send_share_invites($album, $added, (string) ($input['invite_locale'] ?? 'da'));
+                    } catch (Throwable $e) {
+                        $result['inviteError'] = $e->getMessage();
+                    }
+                }
+                json_response($result);
+            case 'album-invite':
+                $album = $albumFrom();
+                json_response(['invited' => send_share_invites($album, album_shared_with($album), (string) ($input['invite_locale'] ?? 'da'))]);
             case 'album-delete':
                 delete_album($albumFrom());
                 json_response(['ok' => true, 'url' => '/']);

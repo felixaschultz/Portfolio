@@ -79,7 +79,15 @@
 
   const formHandlers = {
     "album-create": (result) => (location.href = result.url),
-    "album-update": () => location.reload(),
+    "album-update": (result) => {
+      if (result.inviteError) {
+        toast(`Saved, but ${result.inviteError}`, true);
+        setTimeout(() => location.reload(), 4000);
+        return;
+      }
+      if (result.invited) toast(`Saved · invite sent to ${result.invited} ${result.invited === 1 ? "person" : "people"}`);
+      setTimeout(() => location.reload(), result.invited ? 1500 : 0);
+    },
     "photo-update": (result, form) => {
       const card = document.querySelector(`[data-photo-id="${result.photo.id}"]`);
       if (card) {
@@ -117,6 +125,22 @@
       location.href = result.url;
     } catch (err) {
       toast(err.message, true);
+    }
+  });
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-album-invite]");
+    if (!button) return;
+    const locale = button.closest("form")?.querySelector('[name="invite_locale"]')?.value ?? "da";
+    if (!confirm("Email the invite again to everyone this album is shared with?")) return;
+    button.disabled = true;
+    try {
+      const result = await action("album-invite", { albumId: button.dataset.albumInvite, invite_locale: locale });
+      toast(`Invite sent to ${result.invited} ${result.invited === 1 ? "person" : "people"}`);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      button.disabled = false;
     }
   });
 

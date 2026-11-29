@@ -11,6 +11,7 @@ import {
   verifyIntastellarToken,
 } from "../lib/account.server";
 import type { ResponsiveCoverImage } from "../lib/galleries";
+import { normalizeShopEmail } from "../lib/shop-email";
 import {
   createI18n,
   defaultLocale,
@@ -52,14 +53,20 @@ function formatDate(iso: string | null, locale: Locale): string | null {
 
 type Cover = { src: string; srcSet?: string; blurSrc?: string };
 
+/** From an album-invite email: `/account?invite={album-slug}&email={address}`. */
+type Invite = { album: string; email: string | null };
+
 type SignedOutData = {
   user: null;
   clientId: string | null;
   heroPhoto: ResponsiveCoverImage | null;
+  invite: Invite | null;
 };
 
 type SignedInData = {
   user: { email: string; name: string; firstName: string | null; image: string | null };
+  /** Set when an invite link was meant for a different address than the signed-in one. */
+  invitedEmail: string | null;
   albums: {
     slug: string;
     title: string;
@@ -81,6 +88,12 @@ type SignedInData = {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const locale = routeLocale(params.locale);
   const user = await getAccountUser(request);
+  const invite = readInvite(new URL(request.url));
+
+  // Already signed in with the invited address: go straight to the album.
+  if (user && invite && (!invite.email || invite.email === user.email)) {
+    throw redirect(`/${locale}/account/albums/${invite.album}`);
+  }
 
   if (!user) {
     const heroPhoto =
@@ -89,6 +102,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       user: null,
       clientId: intastellarClientId(),
       heroPhoto,
+      invite,
     };
     return Response.json(data, { headers: PRIVATE_HEADERS });
   }
@@ -102,6 +116,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const data: SignedInData = {
     user,
+    invitedEmail: invite?.email ?? null,
     albums: albums.map((album) => ({
       slug: album.slug,
       title: album.title,
@@ -139,6 +154,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return Response.json(data, { headers: PRIVATE_HEADERS });
 }
 
+function readInvite(url: URL): Invite | null {
+  const album = url.searchParams.get("invite")?.trim() ?? "";
+  if (!/^[a-z0-9-]+$/.test(album)) return null;
+  return { album, email: normalizeShopEmail(url.searchParams.get("email") ?? "") };
+}
+
 export async function action({ request, params }: Route.ActionArgs) {
   const locale = routeLocale(params.locale);
   const form = await request.formData();
@@ -149,7 +170,10 @@ export async function action({ request, params }: Route.ActionArgs) {
     const user = await verifyIntastellarToken(String(form.get("token") ?? ""), String(form.get("name") ?? ""));
     const cookie = user ? await createAccountCookie(user) : null;
     if (!cookie) return { error: t("account.signInFailed") };
-    return redirect(`/${locale}/account`, {
+    // From an invite: open the album (its page sends them back here if it isn't shared with this account).
+    const invite = String(form.get("invite") ?? "");
+    const target = /^[a-z0-9-]+$/.test(invite) ? `/${locale}/account/albums/${invite}` : `/${locale}/account`;
+    return redirect(target, {
       headers: { "Set-Cookie": cookie, ...PRIVATE_HEADERS },
     });
   }
@@ -202,6 +226,7 @@ export default function AccountPage({ actionData }: Route.ComponentProps) {
 
 function SignedOut({ data, error }: { data: SignedOutData; error?: string }) {
   const { t } = useTranslation();
+  const { invite } = data;
   const benefits = [
     "benefitDownloads",
     "benefitAlbums",
@@ -227,11 +252,17 @@ function SignedOut({ data, error }: { data: SignedOutData; error?: string }) {
 
       <div className="account-split__panel">
         <div className="account-split__inner">
-          <p className="account-eyebrow">{t("account.eyebrow")}</p>
+          <p className="account-eyebrow">
+            {invite ? t("account.inviteEyebrow") : t("account.eyebrow")}
+          </p>
           <h1 className="account-split__title font-display">
-            {t("account.title")}
+            {invite ? t("account.inviteTitle") : t("account.title")}
           </h1>
-          <p className="account-split__lede">{t("account.lede")}</p>
+          <p className="account-split__lede">
+            {invite
+              ? t(invite.email ? "account.inviteLede" : "account.inviteLedeNoEmail", { email: invite.email })
+              : t("account.lede")}
+          </p>
 
           <ul className="account-benefits">
             {benefits.map((key) => (
@@ -246,7 +277,24 @@ function SignedOut({ data, error }: { data: SignedOutData; error?: string }) {
 
           <div className="account-split__action">
             {data.clientId ? (
-              <AccountSignIn clientId={data.clientId} />
+              <div className="account-split__buttons">
+                {/* Invitees often don't have an Intastellar account yet, so creating one comes first. */}
+                <AccountSignIn
+                  clientId={data.clientId}
+                  type={invite ? "signup" : "signin"}
+                  email={invite?.email ?? undefined}
+                  invite={invite?.album}
+                  label={invite ? t("account.createAccount") : undefined}
+                />
+                <AccountSignIn
+                  clientId={data.clientId}
+                  type={invite ? "signin" : "signup"}
+                  email={invite?.email ?? undefined}
+                  invite={invite?.album}
+                  label={invite ? t("account.haveAccount") : t("account.createAccount")}
+                  variant="ghost"
+                />
+              </div>
             ) : (
               <p className="text-[var(--color-muted)]">
                 {t("account.notConfigured")}
@@ -325,6 +373,12 @@ function SignedIn({ data, error }: { data: SignedInData; error?: string }) {
       {error ? (
         <p role="alert" className="account-alert">
           {error}
+        </p>
+      ) : null}
+
+      {data.invitedEmail && data.invitedEmail !== user.email ? (
+        <p role="alert" className="account-alert">
+          {t("account.inviteMismatch", { invited: data.invitedEmail, email: user.email })}
         </p>
       ) : null}
 

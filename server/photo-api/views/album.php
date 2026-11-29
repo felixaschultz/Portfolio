@@ -78,6 +78,21 @@ $tagSuggestions = array_values(array_filter($taxonomy['tags'], fn($t) => !in_arr
                 <span class="muted small">They see this album on the site’s account page after signing in with Intastellar using that email — also while the album is private.</span></label>
             <input type="hidden" name="share_downloads" value="0">
             <label class="check"><input type="checkbox" name="share_downloads" value="1" <?= !empty($album['share_downloads']) ? 'checked' : '' ?>> Let them download the originals</label>
+            <input type="hidden" name="send_invites" value="0">
+            <label class="check"><input type="checkbox" name="send_invites" value="1" checked> Email an invite to newly added addresses</label>
+            <div class="invite-row">
+                <label class="invite-locale">Invite language
+                    <select name="invite_locale">
+                        <option value="da">Dansk</option>
+                        <option value="en">English</option>
+                        <option value="de">Deutsch</option>
+                    </select>
+                </label>
+                <?php if ($sharedWith): ?>
+                    <button type="button" class="button button--small" data-album-invite="<?= e($album['id']) ?>">Send invite again to all</button>
+                <?php endif; ?>
+            </div>
+            <span class="muted small">The email explains how to create a free Intastellar account if they don’t have one.</span>
         </fieldset>
         <fieldset class="segmented">
             <legend>Visibility</legend>

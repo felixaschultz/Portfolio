@@ -190,7 +190,7 @@ const INVITE_LOCALES = ['da', 'en', 'de'];
  */
 function send_share_invites(array $album, array $emails, string $locale): int
 {
-    $secret = (string) config('invite_secret', '');
+    $secret = trim((string) config('invite_secret', ''));
     if (strlen($secret) < 32) {
         throw new RuntimeException('Invites aren’t set up — add invite_secret to config.php (and PHOTO_LIBRARY_INVITE_SECRET on the site).');
     }

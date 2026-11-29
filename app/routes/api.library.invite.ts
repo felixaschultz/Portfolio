@@ -1,5 +1,5 @@
 import type { Route } from "./+types/api.library.invite";
-import { sendAlbumInvites, verifyLibrarySignature } from "../lib/account-invite.server";
+import { librarySignatureProblem, sendAlbumInvites } from "../lib/account-invite.server";
 import { isValidLocale } from "../lib/i18n";
 
 /** Called by the photo library when an album is shared: POST {album, emails, locale}, HMAC-signed. */
@@ -7,9 +7,8 @@ export async function action({ request }: Route.ActionArgs) {
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
 
   const body = await request.text();
-  if (!verifyLibrarySignature(body, request.headers.get("x-library-signature"))) {
-    return Response.json({ error: "invalid signature — check invite_secret / PHOTO_LIBRARY_INVITE_SECRET" }, { status: 401 });
-  }
+  const problem = librarySignatureProblem(body, request.headers.get("x-library-signature"));
+  if (problem) return Response.json({ error: problem }, { status: 401 });
 
   let input: { album?: unknown; emails?: unknown; locale?: unknown };
   try {

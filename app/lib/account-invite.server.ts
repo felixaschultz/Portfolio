@@ -16,16 +16,23 @@ import { siteOriginForLocale } from "./site-domains";
 const SIGNATURE_MAX_AGE_S = 300;
 const MAX_INVITES_PER_REQUEST = 50;
 
-export function verifyLibrarySignature(body: string, header: string | null): boolean {
-  const secret = process.env.PHOTO_LIBRARY_INVITE_SECRET?.trim();
-  if (!secret || secret.length < 32 || !header) return false;
-  const match = /^t=(\d+),s=([a-f0-9]{64})$/.exec(header.trim());
-  if (!match) return false;
+/** Returns null when the request is genuine, otherwise why not (shown in the library dashboard). */
+export function librarySignatureProblem(body: string, header: string | null): string | null {
+  const secret = process.env.PHOTO_LIBRARY_INVITE_SECRET?.trim().replace(/^["']|["']$/g, "");
+  if (!secret || secret.length < 32) {
+    return "PHOTO_LIBRARY_INVITE_SECRET isn’t set on the site (or is shorter than 32 characters) — add it in Vercel and redeploy";
+  }
+  const match = /^t=(\d+),s=([a-f0-9]{64})$/.exec(header?.trim() ?? "");
+  if (!match) return "the request wasn’t signed — update lib/library.php on the photo library";
   const timestamp = Number(match[1]);
-  if (Math.abs(Date.now() / 1000 - timestamp) > SIGNATURE_MAX_AGE_S) return false;
+  const skew = Math.round(Date.now() / 1000 - timestamp);
+  if (Math.abs(skew) > SIGNATURE_MAX_AGE_S) return `the library’s clock is ${skew}s off from the site’s`;
   const expected = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest();
   const given = Buffer.from(match[2], "hex");
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    return "invite_secret in config.php and PHOTO_LIBRARY_INVITE_SECRET on the site don’t match";
+  }
+  return null;
 }
 
 const COPY = {

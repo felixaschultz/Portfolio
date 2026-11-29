@@ -120,6 +120,87 @@
     }
   });
 
+  // ── Thumbnails ─────────────────────────────────────────────────────────────
+
+  // Sizes render on first request and the host caps concurrent PHP workers (HTTP 508),
+  // so a busy page can drop a few thumbnails — retry those with backoff.
+  document.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement) || !/\/(p|media)\/[a-f0-9]{16}\//.test(img.src)) return;
+      const attempt = Number(img.dataset.retry || 0);
+      if (attempt >= 5) return;
+      img.dataset.retry = String(attempt + 1);
+      setTimeout(() => {
+        const url = new URL(img.src);
+        url.searchParams.set("r", String(attempt + 1));
+        img.src = url.toString();
+      }, 1200 * 2 ** attempt + Math.random() * 800);
+    },
+    true,
+  );
+
+  // ── Album overview: search, visibility filter, year groups ─────────────────
+
+  const filterBar = document.querySelector("[data-album-filter]");
+  if (filterBar) {
+    const search = filterBar.querySelector("[data-album-search]");
+    const cards = [...document.querySelectorAll("[data-album-card]")];
+    const groups = [...document.querySelectorAll("[data-year-group]")];
+    const noResults = document.querySelector("[data-no-results]");
+    const params = new URLSearchParams(location.search);
+
+    search.value = params.get("q") ?? "";
+    const initialVisibility = params.get("visibility") ?? "";
+    filterBar.querySelectorAll('input[name="album-visibility"]').forEach((radio) => {
+      radio.checked = radio.value === initialVisibility;
+    });
+
+    const apply = () => {
+      const terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const visibility = filterBar.querySelector('input[name="album-visibility"]:checked')?.value ?? "";
+      let shown = 0;
+      for (const card of cards) {
+        const match =
+          (!visibility || card.dataset.visibility === visibility) &&
+          terms.every((term) => card.dataset.search.includes(term));
+        card.hidden = !match;
+        if (match) shown++;
+      }
+      for (const group of groups) {
+        const count = group.querySelectorAll("[data-album-card]:not([hidden])").length;
+        group.hidden = count === 0;
+        group.querySelector("[data-year-count]").textContent = `${count} album${count === 1 ? "" : "s"}`;
+        const link = document.querySelector(`[data-year-link="${group.dataset.yearGroup}"]`);
+        if (link) {
+          link.hidden = count === 0;
+          link.querySelector(".muted").textContent = String(count);
+        }
+      }
+      noResults.hidden = shown > 0;
+
+      const next = new URLSearchParams(location.search);
+      search.value ? next.set("q", search.value) : next.delete("q");
+      visibility ? next.set("visibility", visibility) : next.delete("visibility");
+      history.replaceState(null, "", `${location.pathname}${next.size ? `?${next}` : ""}${location.hash}`);
+    };
+
+    search.addEventListener("input", apply);
+    filterBar.addEventListener("change", apply);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "/" && !event.target.closest("input, textarea, dialog")) {
+        event.preventDefault();
+        search.focus();
+      }
+      if (event.key === "Escape" && document.activeElement === search && search.value) {
+        search.value = "";
+        apply();
+      }
+    });
+    apply();
+  }
+
   // ── Photo editing ──────────────────────────────────────────────────────────
 
   const photoDialog = document.getElementById("photo-edit");

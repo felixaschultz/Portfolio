@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { findImageByPathSegment, galleryPhotoPath, type GalleryImageItem } from "../lib/galleries";
 import { preloadImage } from "../lib/preload-image";
+import { useLibraryImageRetry } from "../lib/use-library-image-retry";
 import { Modal } from "./Modal";
 import { ProtectedGallerySurface } from "./ProtectedGallerySurface";
 
@@ -124,6 +125,11 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [photoKey, activeIndex, images.length, close, goTo]);
 
+  const lightboxImage = useLibraryImageRetry(
+    displayImage?.imageFullUrl ?? displayImage?.imageUrl ?? "",
+    displayImage?.imageFullSrcSet ?? displayImage?.imageSrcSet,
+  );
+
   if (!photoKey || !displayImage) return null;
 
   const caption = captionFor(displayImage);
@@ -186,8 +192,9 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
       >
         <img
           key={effectiveKey}
-          src={displayImage.imageFullUrl ?? displayImage.imageUrl}
-          srcSet={displayImage.imageFullSrcSet ?? displayImage.imageSrcSet}
+          src={lightboxImage.src}
+          srcSet={lightboxImage.srcSet}
+          onError={lightboxImage.onError}
           sizes="100vw"
           alt={displayImage.alt || albumTitle}
           draggable={false}

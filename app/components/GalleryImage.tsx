@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLibraryImageRetry } from "../lib/use-library-image-retry";
 
 type GalleryImageProps = {
   src: string;
@@ -31,6 +32,7 @@ export function GalleryImage({
 }: GalleryImageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const { src: currentSrc, srcSet: currentSrcSet, onError: retryOnError } = useLibraryImageRetry(src, srcSet);
 
   const revealIfReady = useCallback(() => {
     const img = imgRef.current;
@@ -41,7 +43,7 @@ export function GalleryImage({
 
   useLayoutEffect(() => {
     revealIfReady();
-  }, [src, srcSet, revealIfReady]);
+  }, [currentSrc, currentSrcSet, revealIfReady]);
 
   const markLoaded = useCallback(() => {
     setLoaded(true);
@@ -67,8 +69,8 @@ export function GalleryImage({
       ) : null}
       <img
         ref={imgRef}
-        src={src}
-        srcSet={srcSet}
+        src={currentSrc}
+        srcSet={currentSrcSet}
         sizes={sizes}
         alt={alt}
         loading={loading}
@@ -85,6 +87,7 @@ export function GalleryImage({
             : undefined
         }
         onLoad={markLoaded}
+        onError={retryOnError}
         onContextMenu={protectedImage ? (e) => e.preventDefault() : undefined}
         onDragStart={protectedImage ? (e) => e.preventDefault() : undefined}
       />

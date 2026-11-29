@@ -104,12 +104,11 @@ function system_checks(): array
 {
     $chunk = (int) config('chunk_size', 4 * 1024 * 1024);
     $postMax = ini_bytes((string) ini_get('post_max_size'));
-    // GD rendering raises the limit itself; check the host actually allows that.
+    // GD rendering raises the limit to 1 GB itself (if lower); check the host actually allows that.
     $configuredMemory = (string) ini_get('memory_limit');
-    @ini_set('memory_limit', '1024M');
-    $memoryValue = (string) ini_get('memory_limit');
+    $memory = raise_memory_limit(1024 * 1024 * 1024);
+    $memoryValue = $memory === PHP_INT_MAX ? 'unlimited' : format_bytes($memory);
     @ini_set('memory_limit', $configuredMemory);
-    $memory = ini_bytes($memoryValue);
     $free = @disk_free_space(STORAGE_DIR);
     $used = (int) (db_one('SELECT COALESCE(SUM(bytes), 0) AS b FROM photos')['b'] ?? 0);
     $count = (int) (db_one('SELECT COUNT(*) AS n FROM photos')['n'] ?? 0);
@@ -122,11 +121,21 @@ function system_checks(): array
         ['EXIF reading', function_exists('exif_read_data') ? 'yes' : 'no (dates/camera data skipped)', function_exists('exif_read_data')],
         ['SQLite', extension_loaded('pdo_sqlite') ? 'yes' : 'no', extension_loaded('pdo_sqlite')],
         ['Database schema', 'v' . db()->query('PRAGMA user_version')->fetchColumn() . ' (latest v' . max(array_keys(MIGRATIONS)) . ')', (int) db()->query('PRAGMA user_version')->fetchColumn() === max(array_keys(MIGRATIONS))],
-        ['memory_limit', "$configuredMemory (can raise to $memoryValue)" . (image_engine() === 'gd' ? ' — GD needs ~250 MB per 45 MP photo' : ''), image_engine() === 'imagick' || $memory >= 256 * 1024 ** 2],
+        ['memory_limit', $configuredMemory . ($memoryValue !== format_bytes(ini_bytes($configuredMemory)) ? " (raised to $memoryValue when rendering)" : '') . (image_engine() === 'gd' ? ' — GD needs ~250 MB per 45 MP photo' : ''), image_engine() === 'imagick' || $memory >= 256 * 1024 ** 2],
         ['post_max_size', ini_get('post_max_size') . ' (chunk size ' . format_bytes($chunk) . ')', $postMax > $chunk],
         ['max_execution_time', ini_get('max_execution_time') . ' s', true],
         ['Storage writable', is_writable(STORAGE_DIR) && is_writable(MEDIA_DIR) ? 'yes' : 'no', is_writable(STORAGE_DIR) && is_writable(MEDIA_DIR)],
         ['Library', $count . ' photos · ' . format_bytes($used), true],
+        (function (): array {
+            $taxonomy = site_taxonomy();
+            $error = setting('taxonomy_error') ?? '';
+            $loaded = count($taxonomy['categories']) . ' categories, ' . count($taxonomy['tags']) . ' tags';
+            return [
+                'Site categories & tags',
+                $error !== '' ? "$loaded (cached) — last error: $error" : $loaded,
+                $error === '' && $taxonomy['categories'],
+            ];
+        })(),
         ['Free disk space', $free !== false ? format_bytes($free) : 'unknown', $free === false || $free > 1024 ** 3],
     ];
 }

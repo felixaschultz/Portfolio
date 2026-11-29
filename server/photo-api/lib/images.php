@@ -2,6 +2,15 @@
 declare(strict_types=1);
 defined('PHOTO_API') || exit;
 
+/** Raises memory_limit to at least $bytes (never lowers it); returns the effective limit in bytes. */
+function raise_memory_limit(int $bytes): int
+{
+    if (ini_bytes((string) ini_get('memory_limit')) < $bytes) {
+        @ini_set('memory_limit', (string) $bytes);
+    }
+    return ini_bytes((string) ini_get('memory_limit'));
+}
+
 /** 'imagick' when available (lower memory for big files), otherwise 'gd'. */
 function image_engine(): string
 {
@@ -165,8 +174,8 @@ function apply_imagick_orientation(Imagick $im, int $orientation): void
 
 function render_with_gd(string $src, string $mime, int $orientation, int $w, int $h, string $format, string $tmp): void
 {
-    // GD decodes the full bitmap: ~5 bytes/pixel plus the resized copy.
-    @ini_set('memory_limit', '1024M');
+    // GD decodes the full bitmap: ~5 bytes/pixel plus the resized copy. Only ever raise the limit.
+    raise_memory_limit(1024 * 1024 * 1024);
     $source = match ($mime) {
         'image/jpeg' => @imagecreatefromjpeg($src),
         'image/png' => @imagecreatefrompng($src),

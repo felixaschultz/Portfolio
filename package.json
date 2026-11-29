@@ -21,7 +21,8 @@
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "reset:admin-password": "tsx scripts/reset-admin-password.ts",
     "flickr:oauth": "tsx scripts/flickr-oauth.ts",
-    "migrate:library": "tsx scripts/migrate-sanity-to-library.ts"
+    "migrate:library": "tsx scripts/migrate-sanity-to-library.ts",
+    "library:warm": "tsx scripts/warm-library.ts"
   },
   "dependencies": {
     "@mjackson/node-fetch-server": "^0.2.0",

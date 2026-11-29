@@ -216,20 +216,62 @@ function site_taxonomy(): array
     if (is_array($cached) && ($cached['fetchedAt'] ?? 0) > time() - TAXONOMY_CACHE_SECONDS) {
         return $cached;
     }
-    $url = rtrim((string) config('site_url', 'https://www.felix-schultz.net'), '/') . '/api/gallery-taxonomy';
-    $body = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 5], 'https' => ['timeout' => 5]]));
-    if ($body === false && function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-        $body = curl_exec($ch);
-    }
-    $data = is_string($body) ? json_decode($body, true) : null;
-    if (!is_array($data) || !isset($data['categories'], $data['tags'])) {
+    [$data, $error] = fetch_site_taxonomy();
+    if ($data === null) {
+        set_setting('taxonomy_error', gmdate('Y-m-d H:i') . ' UTC: ' . $error);
         return is_array($cached) ? $cached : ['categories' => [], 'tags' => [], 'fetchedAt' => 0];
     }
     $taxonomy = ['categories' => $data['categories'], 'tags' => $data['tags'], 'fetchedAt' => time()];
     set_setting('taxonomy_cache', json_encode($taxonomy, JSON_UNESCAPED_UNICODE));
+    set_setting('taxonomy_error', '');
     return $taxonomy;
+}
+
+/** @return array{0: ?array, 1: string} decoded taxonomy (or null) and the reason it failed */
+function fetch_site_taxonomy(): array
+{
+    $url = rtrim((string) config('site_url', 'https://www.felix-schultz.net'), '/') . '/api/gallery-taxonomy';
+    $userAgent = 'photo-api (+' . base_url() . ')';
+    $status = 0;
+    $error = '';
+
+    // curl first: it's what the Sanity imports use, so it's known to work on the host.
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_USERAGENT => $userAgent,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        ]);
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = $body === false ? 'curl: ' . curl_error($ch) : '';
+    } else {
+        $body = @file_get_contents($url, false, stream_context_create(['http' => [
+            'timeout' => 8,
+            'user_agent' => $userAgent,
+            'header' => "Accept: application/json\r\n",
+            'ignore_errors' => true,
+        ]]));
+        if ($body === false) {
+            $error = 'file_get_contents failed (allow_url_fopen off?)';
+        } elseif (preg_match('#HTTP/\S+\s+(\d{3})#', implode("\n", $http_response_header ?? []), $m)) {
+            $status = (int) $m[1];
+        }
+    }
+
+    if (!is_string($body)) {
+        return [null, "$error ($url)"];
+    }
+    $data = json_decode($body, true);
+    if ($status >= 400 || !is_array($data) || !isset($data['categories'], $data['tags'])) {
+        return [null, "HTTP $status, unexpected response from $url: " . mb_substr(trim(strip_tags($body)), 0, 120)];
+    }
+    return [$data, ''];
 }
 
 // ── Photos ────────────────────────────────────────────────────────────────────

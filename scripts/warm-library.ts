@@ -10,7 +10,7 @@
  * Usage:
  *   npm run library:warm                         # all public albums
  *   npm run library:warm -- --album tenor-ocean  # one or more (comma-separated)
- *   Options: --max-width 1600 (grid sizes; larger lightbox sizes render on demand, one at a time)  --concurrency 6
+ *   Options: --max-width 2048 (covers grid and lightbox — the largest size the API offers)  --concurrency 6
  */
 import { config } from "dotenv";
 import { dirname, resolve } from "node:path";
@@ -26,11 +26,11 @@ type AlbumSummary = { slug: string; title: string; photoCount: number };
 const libraryUrl = (process.env.PHOTO_API_URL?.trim() || "https://photo-api.felix-schultz.dk").replace(/\/$/, "");
 
 function parseArgs(argv: string[]) {
-  const opts = { albums: [] as string[], maxWidth: 1600, concurrency: 6 };
+  const opts = { albums: [] as string[], maxWidth: 2048, concurrency: 6 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--album") opts.albums.push(...(argv[++i] ?? "").split(",").filter(Boolean));
-    else if (arg === "--max-width") opts.maxWidth = Number(argv[++i]) || 1600;
+    else if (arg === "--max-width") opts.maxWidth = Number(argv[++i]) || 2048;
     else if (arg === "--concurrency") opts.concurrency = Math.min(10, Math.max(1, Number(argv[++i]) || 6));
     else throw new Error(`Unknown option ${arg}`);
   }

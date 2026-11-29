@@ -128,6 +128,8 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
   const lightboxImage = useLibraryImageRetry(
     displayImage?.imageFullUrl ?? displayImage?.imageUrl ?? "",
     displayImage?.imageFullSrcSet ?? displayImage?.imageSrcSet,
+    // Never leave a broken image: fall back to the grid size, which the visitor has already loaded.
+    displayImage?.imageUrl,
   );
 
   if (!photoKey || !displayImage) return null;

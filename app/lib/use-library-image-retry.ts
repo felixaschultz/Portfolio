@@ -27,7 +27,7 @@ function srcSetWithRetryParam(srcSet: string, attempt: number): string {
  * Retries a photo-library image with backoff when it fails to load (e.g. a size still being
  * rendered while the host is at its PHP worker limit). Other image hosts are left alone.
  */
-export function useLibraryImageRetry(src: string, srcSet?: string) {
+export function useLibraryImageRetry(src: string, srcSet?: string, fallbackSrc?: string) {
   const [attempt, setAttempt] = useState(0);
   const timer = useRef<number | undefined>(undefined);
 
@@ -38,13 +38,21 @@ export function useLibraryImageRetry(src: string, srcSet?: string) {
 
   const onError = useCallback(
     (event: { currentTarget: HTMLImageElement }) => {
-      if (attempt >= MAX_RETRIES || !LIBRARY_IMAGE_URL.test(event.currentTarget.currentSrc || src)) return;
+      if (attempt > MAX_RETRIES || !LIBRARY_IMAGE_URL.test(event.currentTarget.currentSrc || src)) return;
+      // Out of retries: switch to the fallback (e.g. the grid size the visitor already has) right away.
+      if (attempt === MAX_RETRIES) {
+        if (fallbackSrc) setAttempt(MAX_RETRIES + 1);
+        return;
+      }
       const delay = 1500 * 2 ** attempt + Math.random() * 1000;
       timer.current = window.setTimeout(() => setAttempt((n) => n + 1), delay);
     },
-    [attempt, src],
+    [attempt, src, fallbackSrc],
   );
 
+  if (attempt > MAX_RETRIES && fallbackSrc) {
+    return { src: fallbackSrc, srcSet: undefined, onError };
+  }
   return {
     src: attempt ? withRetryParam(src, attempt) : src,
     srcSet: attempt && srcSet ? srcSetWithRetryParam(srcSet, attempt) : srcSet,

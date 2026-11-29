@@ -91,7 +91,9 @@ function api_photo(array $photo, string $visibility, bool $authorized): array
         'src' => variant_url($photo, $visibility, 1024),
         'srcSet' => variant_srcset($photo, $visibility, 'webp', 1600),
         'fullSrc' => variant_url($photo, $visibility, 2048),
-        'fullSrcSet' => variant_srcset($photo, $visibility, 'webp'),
+        // Capped at 2048 so every size the site requests can be pre-rendered (npm run library:warm);
+        // rendering 3072s on demand under load hit the host's PHP worker limit (508/503).
+        'fullSrcSet' => variant_srcset($photo, $visibility, 'webp', 2048),
         'jpgSrc' => variant_url($photo, $visibility, 1024, 'jpg'),
         'blurSrc' => variant_url($photo, $visibility, 160),
         'originalUrl' => $authorized ? signed_url('/original/' . $photo['id']) : null,

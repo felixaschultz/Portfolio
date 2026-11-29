@@ -39,7 +39,8 @@
     "projects": "Projects",
     "photography": "Gallery",
     "about": "About",
-    "contact": "Contact"
+    "contact": "Contact",
+    "account": "My photos"
   },
   "home": {
     "hero": {
@@ -452,5 +453,39 @@
         ]
       }
     ]
+  },
+  "account": {
+    "title": "My photos",
+    "lede": "Sign in to download the photos you’ve bought and see albums shared with you.",
+    "signIn": "Sign in with Intastellar",
+    "signingIn": "Signing in…",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as {{email}}",
+    "signInFailed": "Sign-in didn’t work. Please try again.",
+    "popupBlocked": "Allow pop-ups for this site to sign in.",
+    "notConfigured": "Sign-in isn’t available right now.",
+    "purchasesTitle": "Purchases",
+    "purchasesEmpty": "No purchases with {{email}} yet. Bought photos with another email? Sign in with that account.",
+    "download": "Download",
+    "downloadFailed": "That download isn’t available. Contact me and I’ll sort it out.",
+    "albumsTitle": "Shared with you",
+    "albumsEmpty": "No albums are shared with {{email}}.",
+    "albumMeta_one": "{{count}} photo",
+    "albumMeta_other": "{{count}} photos",
+    "back": "Back to my photos",
+    "downloadOriginal": "Download original",
+    "downloadsHint": "Download any photo in full resolution.",
+    "eyebrow": "Client area",
+    "greeting": "Hi {{name}}",
+    "greetingNoName": "Welcome back",
+    "benefitDownloads": "Re-download your purchases at any time",
+    "benefitAlbums": "See private albums shared with you",
+    "benefitOriginals": "Get your photos in full resolution",
+    "signInNote": "Use the same email you bought with or that I shared the album with.",
+    "summary": "{{albums}} shared · {{purchases}} purchased",
+    "openAlbum": "Open album",
+    "downloadAll": "Download all",
+    "downloadAllTooMany": "Too many photos for one zip — download them one by one.",
+    "purchasedOn": "Purchased {{date}}"
   }
 }

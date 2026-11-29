@@ -161,13 +161,42 @@ function album_categories(array $album): array
     return json_decode($album['categories'] ?? '[]', true) ?: [];
 }
 
+/** Lower-cased, de-duplicated email addresses (comma, space or newline separated). */
+function normalize_emails(mixed $value): array
+{
+    $items = is_array($value) ? $value : preg_split('/[\s,;]+/', (string) $value);
+    $emails = [];
+    foreach ($items as $item) {
+        $email = mb_strtolower(trim((string) $item));
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $emails[$email] = true;
+        }
+    }
+    return array_slice(array_keys($emails), 0, 100);
+}
+
+function album_shared_with(array $album): array
+{
+    return json_decode($album['shared_with'] ?? '[]', true) ?: [];
+}
+
+/** Albums shared with $email (any visibility), newest first, with photo counts and covers. */
+function albums_shared_with(string $email): array
+{
+    $email = mb_strtolower(trim($email));
+    return array_values(array_filter(
+        list_albums(true),
+        fn($album) => in_array($email, album_shared_with($album), true),
+    ));
+}
+
 function update_album(array $album, array $input): array
 {
     $visibility = ($input['visibility'] ?? $album['visibility']) === 'public' ? 'public' : 'private';
     $title = trim((string) ($input['title'] ?? $album['title'])) ?: $album['title'];
     $slug = trim((string) ($input['slug'] ?? '')) !== '' ? unique_slug((string) $input['slug'], $album['id']) : $album['slug'];
     db_run(
-        'UPDATE albums SET title = ?, slug = ?, description = ?, visibility = ?, taken_at = ?, tags = ?, categories = ?, updated_at = ? WHERE id = ?',
+        'UPDATE albums SET title = ?, slug = ?, description = ?, visibility = ?, taken_at = ?, tags = ?, categories = ?, shared_with = ?, share_downloads = ?, updated_at = ? WHERE id = ?',
         [
             $title,
             $slug,
@@ -176,6 +205,8 @@ function update_album(array $album, array $input): array
             array_key_exists('taken_at', $input) ? normalize_date($input['taken_at']) : $album['taken_at'],
             json_encode(array_key_exists('tags', $input) ? normalize_tags($input['tags']) : album_tags($album), JSON_UNESCAPED_UNICODE),
             json_encode(array_key_exists('categories', $input) ? normalize_categories($input['categories']) : album_categories($album)),
+            json_encode(array_key_exists('shared_with', $input) ? normalize_emails($input['shared_with']) : album_shared_with($album)),
+            array_key_exists('share_downloads', $input) ? (int) filter_var($input['share_downloads'], FILTER_VALIDATE_BOOLEAN) : (int) ($album['share_downloads'] ?? 0),
             now_iso(),
             $album['id'],
         ],

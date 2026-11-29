@@ -1,6 +1,7 @@
 <?php defined('PHOTO_API') || exit;
 $albumTags = album_tags($album);
 $albumCategories = album_categories($album);
+$sharedWith = album_shared_with($album);
 $categoryTitles = array_column($taxonomy['categories'], 'title', 'slug');
 // Selected categories that no longer exist on the site still show, so they can be unticked.
 $categoryOptions = $categoryTitles + array_fill_keys(array_diff($albumCategories, array_keys($categoryTitles)), null);
@@ -14,8 +15,9 @@ $tagSuggestions = array_values(array_filter($taxonomy['tags'], fn($t) => !in_arr
             <span class="badge <?= $album['visibility'] === 'private' ? 'badge--private' : 'badge--public' ?>"><?= $album['visibility'] === 'private' ? 'Private' : 'Public' ?></span>
         </h1>
         <p class="muted" id="album-stats"><?= count($photos) ?> photos · <?= e(format_bytes($bytes)) ?> · /<?= e($album['slug']) ?></p>
-        <?php if ($albumCategories || $albumTags): ?>
+        <?php if ($albumCategories || $albumTags || $sharedWith): ?>
             <p class="chips">
+                <?php if ($sharedWith): ?><span class="chip chip--shared" title="<?= e(implode(', ', $sharedWith)) ?>">Shared with <?= count($sharedWith) ?></span><?php endif; ?>
                 <?php foreach ($albumCategories as $slug): ?><span class="chip chip--category"><?= e($categoryTitles[$slug] ?? $slug) ?></span><?php endforeach; ?>
                 <?php foreach ($albumTags as $tag): ?><span class="chip">#<?= e($tag) ?></span><?php endforeach; ?>
             </p>
@@ -70,6 +72,13 @@ $tagSuggestions = array_values(array_filter($taxonomy['tags'], fn($t) => !in_arr
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
+        <fieldset class="stack stack--tight">
+            <legend>Share with clients</legend>
+            <label>Email addresses <textarea name="shared_with" rows="2" placeholder="client@example.com, other@example.com" autocomplete="off"><?= e(implode(', ', $sharedWith)) ?></textarea>
+                <span class="muted small">They see this album on the site’s account page after signing in with Intastellar using that email — also while the album is private.</span></label>
+            <input type="hidden" name="share_downloads" value="0">
+            <label class="check"><input type="checkbox" name="share_downloads" value="1" <?= !empty($album['share_downloads']) ? 'checked' : '' ?>> Let them download the originals</label>
+        </fieldset>
         <fieldset class="segmented">
             <legend>Visibility</legend>
             <label><input type="radio" name="visibility" value="private" <?= $album['visibility'] === 'private' ? 'checked' : '' ?>> Private</label>

@@ -25,6 +25,7 @@ export function SiteFooter() {
           <Link to={`${base}/projects`}>{t("nav.projects")}</Link>
           <Link to={`${base}/about`}>{t("nav.about")}</Link>
           <Link to={`${base}/contact`}>{t("nav.contact")}</Link>
+          <Link to={`${base}/account`}>{t("nav.account")}</Link>
         </nav>
 
         <div className="site-footer__social">

@@ -4361,3 +4361,368 @@ body {
   }
 }
 
+
+/* ── Account (/account) ─────────────────────────────────────────────────── */
+
+.account-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.account-eyebrow--on-photo {
+  margin-bottom: 0.5rem;
+}
+
+/* Signed out: photo on one side, sign-in on the other */
+.account-split {
+  display: grid;
+  min-height: calc(100svh - 4.5rem);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-split__media {
+  position: relative;
+  min-height: 16rem;
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.account-split__media .gallery-image {
+  position: absolute;
+  inset: 0;
+}
+
+.account-split__media .gallery-image__main {
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-split__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0) 55%);
+}
+
+.account-split__panel {
+  display: flex;
+  align-items: center;
+  padding: 2.5rem 1rem 3.5rem;
+  background: var(--color-bg);
+}
+
+.account-split__inner {
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+
+.account-split__title {
+  margin-top: 0.75rem;
+  font-size: clamp(2.5rem, 6vw, 4rem);
+  line-height: 1;
+}
+
+.account-split__lede {
+  margin-top: 1rem;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+
+.account-benefits {
+  margin-top: 2rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.account-benefits li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.account-benefits__mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 0.75rem;
+}
+
+.account-split__action {
+  margin-top: 2.25rem;
+}
+
+.account-split__note {
+  margin-top: 1.25rem;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+@media (min-width: 1024px) {
+  .account-split {
+    grid-template-columns: 11fr 9fr;
+  }
+
+  .account-split__media {
+    min-height: 0;
+  }
+
+  .account-split__panel {
+    padding: 4rem 3rem;
+  }
+}
+
+/* Signed in */
+.account-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 3rem 1rem 5rem;
+}
+
+.account-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-bottom: 2rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-profile__who {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.account-avatar {
+  flex-shrink: 0;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
+
+.account-avatar--initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+}
+
+.account-profile__title {
+  margin-top: 0.25rem;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.05;
+}
+
+.account-profile__meta {
+  margin-top: 0.35rem;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.account-alert {
+  margin-top: 1.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-accent);
+  border-radius: 0.75rem;
+  background: var(--color-accent-soft);
+  font-size: 0.9rem;
+}
+
+.account-section {
+  margin-top: 3.5rem;
+}
+
+.account-section__title {
+  font-size: 1.75rem;
+}
+
+.account-empty {
+  margin-top: 1rem;
+  padding: 1.5rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 1rem;
+  color: var(--color-muted);
+}
+
+.account-albums {
+  margin-top: 1.25rem;
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .account-albums {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.account-album {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--color-surface);
+  isolation: isolate;
+}
+
+.account-album .gallery-image {
+  position: absolute;
+  inset: 0;
+}
+
+.account-album .gallery-image__main {
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.7s ease;
+}
+
+.account-album:hover .gallery-image__main {
+  transform: scale(1.04);
+}
+
+.account-album__shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.78), rgb(0 0 0 / 0) 60%);
+}
+
+.account-album__copy {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1.25rem 1.5rem;
+  color: #fff;
+}
+
+.account-album__title {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.account-album__meta {
+  font-size: 0.85rem;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.account-album__cta {
+  margin-top: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.account-purchases {
+  margin-top: 1.25rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.account-purchase {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: var(--color-surface);
+}
+
+.account-purchase__thumb {
+  position: relative;
+  grid-row: span 2;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: var(--color-surface-elevated);
+}
+
+.account-purchase__thumb .gallery-image {
+  position: absolute;
+  inset: 0;
+}
+
+.account-purchase__thumb .gallery-image__main {
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-purchase__title {
+  font-weight: 600;
+}
+
+.account-purchase__meta {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.account-purchase__amount {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.account-purchase form {
+  grid-column: 2;
+}
+
+@media (min-width: 640px) {
+  .account-purchase {
+    grid-template-columns: 5rem minmax(0, 1fr) auto auto;
+    padding: 0.85rem 1rem 0.85rem 0.85rem;
+  }
+
+  .account-purchase__thumb {
+    grid-row: auto;
+  }
+
+  .account-purchase form {
+    grid-column: auto;
+  }
+}
+
+/* Shared album hero */
+.account-album-actions {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.account-album-actions__hint {
+  font-size: 0.85rem;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.gallery-lightbox__actions {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  pointer-events: auto;
+}

@@ -9,6 +9,11 @@ defined('PHOTO_API') || exit;
  * Without a key only public albums are visible. With `Authorization: Bearer <api_key>`
  * (site preview mode) private albums are included, with signed image URLs.
  *
+ * Client sharing (site account page, `Authorization: Bearer <api_key>`; the site verifies the email):
+ *   GET /api/v1/shared?email=…           albums shared with that email (any visibility)
+ *   GET /api/v1/shared/{slug}?email=…    that album + photos, only if shared with the email;
+ *                                        original download links only when the album allows it
+ *
  * Write API (migration scripts), `Authorization: Bearer <admin_api_key>`:
  *   POST /api/v1/albums                       {title, slug?, description?, takenAt?, visibility?} → existing album with that slug, or a new one
  *   POST /api/v1/uploads                      {album: slug, name, size, sha1?, sourceRef?} → {uploadId, chunkSize} or {duplicate: true}
@@ -76,7 +81,7 @@ function download_to_temp(string $url): string
     return $path;
 }
 
-function api_photo(array $photo, string $visibility, bool $authorized): array
+function api_photo(array $photo, string $visibility, bool $withOriginal): array
 {
     $exif = json_decode($photo['exif'] ?: '{}', true) ?: [];
     unset($exif['orientation']);
@@ -96,11 +101,13 @@ function api_photo(array $photo, string $visibility, bool $authorized): array
         'fullSrcSet' => variant_srcset($photo, $visibility, 'webp', 2048),
         'jpgSrc' => variant_url($photo, $visibility, 1024, 'jpg'),
         'blurSrc' => variant_url($photo, $visibility, 160),
-        'originalUrl' => $authorized ? signed_url('/original/' . $photo['id']) : null,
+        'originalUrl' => $withOriginal ? signed_url('/original/' . $photo['id']) : null,
+        'originalName' => $withOriginal ? $photo['original_name'] : null,
     ];
 }
 
-function api_album(array $album, bool $authorized, bool $withPhotos): array
+/** $withOriginals: include signed original download links (keyed site requests, or shared albums that allow it). */
+function api_album(array $album, bool $withOriginals, bool $withPhotos): array
 {
     $cover = $album['cover'] ?? album_cover($album);
     $out = [
@@ -113,14 +120,14 @@ function api_album(array $album, bool $authorized, bool $withPhotos): array
         'photoCount' => (int) ($album['photo_count'] ?? 0),
         'tags' => album_tags($album),
         'categories' => album_categories($album),
-        'cover' => $cover ? api_photo($cover, $album['visibility'], $authorized) : null,
+        'cover' => $cover ? api_photo($cover, $album['visibility'], $withOriginals) : null,
         'updatedAt' => $album['updated_at'],
     ];
     if ($withPhotos) {
         $photos = album_photos($album['id']);
         $out['photoCount'] = count($photos);
         $out['takenAt'] ??= $photos[0]['taken_at'] ?? null;
-        $out['photos'] = array_map(fn($p) => api_photo($p, $album['visibility'], $authorized), $photos);
+        $out['photos'] = array_map(fn($p) => api_photo($p, $album['visibility'], $withOriginals), $photos);
     }
     return $out;
 }
@@ -264,6 +271,23 @@ function handle_api(string $path): never
             json_response(['error' => 'Not found'], 404, api_headers($authorized));
         }
         json_response(['album' => api_album($album, $authorized, true)], 200, api_headers($authorized));
+    }
+    if ($path === '/api/v1/shared' || preg_match('#^/api/v1/shared/([a-z0-9-]+)$#', $path, $m)) {
+        $email = mb_strtolower(trim((string) ($_GET['email'] ?? '')));
+        if (!$authorized || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_response(['error' => 'API key and email required'], 401);
+        }
+        $shared = fn(array $album, bool $withPhotos) => api_album($album, (bool) $album['share_downloads'], $withPhotos)
+            + ['downloads' => (bool) $album['share_downloads']];
+        if ($path === '/api/v1/shared') {
+            $albums = array_map(fn($a) => $shared($a, false), albums_shared_with($email));
+            json_response(['albums' => $albums], 200, api_headers(true));
+        }
+        $album = find_album_by_slug($m[1]);
+        if (!$album || !in_array($email, album_shared_with($album), true)) {
+            json_response(['error' => 'Not found'], 404, api_headers(true));
+        }
+        json_response(['album' => $shared($album, true)], 200, api_headers(true));
     }
     json_response(['error' => 'Not found'], 404);
 }

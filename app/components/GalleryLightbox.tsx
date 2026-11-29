@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { findImageByPathSegment, galleryPhotoPath, type GalleryImageItem } from "../lib/galleries";
+import { findImageByPathSegment, galleryPhotoPath, photoPathSegment, type GalleryImageItem } from "../lib/galleries";
 import { preloadImage } from "../lib/preload-image";
 import { useLibraryImageRetry } from "../lib/use-library-image-retry";
 import { Modal } from "./Modal";
@@ -14,30 +14,37 @@ type GalleryLightboxProps = {
   images: GalleryImageItem[];
   albumTitle: string;
   captionFor: (image: GalleryImageItem) => string;
+  /** Page the photo segment is appended to; defaults to the public gallery, /{locale}/photography/{slug}. */
+  basePath?: string;
+  /** Extra buttons next to Close for the open photo (e.g. a download link). */
+  actions?: (image: GalleryImageItem) => ReactNode;
 };
 
 /**
  * The open photo lives in the path — /en/photography/{slug}/{photo} — so shared links are clean.
  * Switching photos only changes the :photo param; the route skips reloading its data for that.
  */
-function useNavigateToPhoto() {
+function useNavigateToPhoto(basePath?: string) {
   const navigate = useNavigate();
   const { search } = useLocation();
   const { locale, slug } = useParams();
 
   return useCallback(
     (key: string | null) => {
-      if (!locale || !slug) return;
-      navigate(
-        { pathname: galleryPhotoPath(`/${locale}`, slug, key), search },
-        { replace: true, preventScrollReset: true },
-      );
+      let pathname: string;
+      if (basePath) {
+        pathname = key ? `${basePath}/${encodeURIComponent(photoPathSegment(key))}` : basePath;
+      } else {
+        if (!locale || !slug) return;
+        pathname = galleryPhotoPath(`/${locale}`, slug, key);
+      }
+      navigate({ pathname, search }, { replace: true, preventScrollReset: true });
     },
-    [navigate, search, locale, slug],
+    [navigate, search, locale, slug, basePath],
   );
 }
 
-export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLightboxProps) {
+export function GalleryLightbox({ images, albumTitle, captionFor, basePath, actions }: GalleryLightboxProps) {
   const { t } = useTranslation();
   const { photo: photoSegment } = useParams();
   const photoKey = photoSegment ? (findImageByPathSegment(images, photoSegment)?._key ?? photoSegment) : null;
@@ -53,7 +60,7 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
   const displayIndex = effectiveKey ? images.findIndex((img) => img._key === effectiveKey) : -1;
   const displayImage = displayIndex >= 0 ? images[displayIndex] : null;
 
-  const setPhotoKey = useNavigateToPhoto();
+  const setPhotoKey = useNavigateToPhoto(basePath);
 
   useEffect(() => {
     if (photoKey && !images.some((img) => img._key === photoKey)) {
@@ -149,9 +156,12 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
         <p className="gallery-lightbox__counter">
           {String(displayIndex + 1).padStart(2, "0")} / {String(images.length).padStart(2, "0")}
         </p>
-        <button type="button" onClick={close} className="gallery-lightbox__btn" aria-label={t("photography.close")}>
-          {t("photography.close")}
-        </button>
+        <div className="gallery-lightbox__actions">
+          {actions?.(displayImage)}
+          <button type="button" onClick={close} className="gallery-lightbox__btn" aria-label={t("photography.close")}>
+            {t("photography.close")}
+          </button>
+        </div>
       </div>
 
       {displayIndex > 0 ? (
@@ -212,7 +222,7 @@ export function GalleryLightbox({ images, albumTitle, captionFor }: GalleryLight
 }
 
 /** Open the lightbox for a given image key (updates the URL path). */
-export function useGalleryLightbox() {
-  const navigateToPhoto = useNavigateToPhoto();
+export function useGalleryLightbox(basePath?: string) {
+  const navigateToPhoto = useNavigateToPhoto(basePath);
   return useCallback((key: string) => navigateToPhoto(key), [navigateToPhoto]);
 }

@@ -39,7 +39,8 @@
     "projects": "Projekter",
     "photography": "Galleri",
     "about": "Om",
-    "contact": "Kontakt"
+    "contact": "Kontakt",
+    "account": "Mine billeder"
   },
   "home": {
     "hero": {
@@ -451,5 +452,39 @@
         ]
       }
     ]
+  },
+  "account": {
+    "title": "Mine billeder",
+    "lede": "Log ind for at downloade de billeder, du har købt, og se albums, der er delt med dig.",
+    "signIn": "Log ind med Intastellar",
+    "signingIn": "Logger ind…",
+    "signOut": "Log ud",
+    "signedInAs": "Logget ind som {{email}}",
+    "signInFailed": "Login mislykkedes. Prøv igen.",
+    "popupBlocked": "Tillad pop op-vinduer for denne side for at logge ind.",
+    "notConfigured": "Login er ikke tilgængeligt lige nu.",
+    "purchasesTitle": "Køb",
+    "purchasesEmpty": "Ingen køb med {{email}} endnu. Har du købt med en anden e-mail? Log ind med den konto.",
+    "download": "Download",
+    "downloadFailed": "Den download er ikke tilgængelig. Kontakt mig, så finder vi ud af det.",
+    "albumsTitle": "Delt med dig",
+    "albumsEmpty": "Ingen albums er delt med {{email}}.",
+    "albumMeta_one": "{{count}} billede",
+    "albumMeta_other": "{{count}} billeder",
+    "back": "Tilbage til mine billeder",
+    "downloadOriginal": "Download original",
+    "downloadsHint": "Download alle billeder i fuld opløsning.",
+    "eyebrow": "Kundeområde",
+    "greeting": "Hej {{name}}",
+    "greetingNoName": "Velkommen tilbage",
+    "benefitDownloads": "Download dine køb igen når som helst",
+    "benefitAlbums": "Se private albums, der er delt med dig",
+    "benefitOriginals": "Få dine billeder i fuld opløsning",
+    "signInNote": "Brug den e-mail, du købte med, eller som jeg har delt albummet med.",
+    "summary": "{{albums}} delt · {{purchases}} købt",
+    "openAlbum": "Åbn album",
+    "downloadAll": "Download alle",
+    "downloadAllTooMany": "For mange billeder til én zip — download dem enkeltvis.",
+    "purchasedOn": "Købt {{date}}"
   }
 }

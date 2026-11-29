@@ -41,7 +41,8 @@ export function SiteHeader({ onSearchClick }: SiteHeaderProps) {
   }
 
   function isCrossDomainLocale(next: Locale): boolean {
-    if (typeof window === "undefined") {
+    // Until mounted, use the server's rule so hydration matches; then compare with the real origin.
+    if (!mounted) {
       return siteOriginForLocale(next) !== siteOriginForLocale(currentLocale);
     }
     return siteOriginForLocale(next) !== window.location.origin.replace(/\/$/, "");

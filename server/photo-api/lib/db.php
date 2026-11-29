@@ -64,6 +64,12 @@ const MIGRATIONS = [
         ALTER TABLE albums ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
         ALTER TABLE albums ADD COLUMN categories TEXT NOT NULL DEFAULT '[]';
         SQL,
+    // Client sharing: emails that may see the album on the site's account page (JSON array),
+    // and whether they may download the originals.
+    4 => <<<SQL
+        ALTER TABLE albums ADD COLUMN shared_with TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE albums ADD COLUMN share_downloads INTEGER NOT NULL DEFAULT 0;
+        SQL,
 ];
 
 function db(): PDO

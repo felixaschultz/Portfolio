@@ -78,7 +78,8 @@ function GalleryDetails({ description, categories, tags, lng }: GalleryDetailsPr
   );
 }
 
-function AlbumPhoto({ image, index, title, caption, onOpen, animate }: AlbumPhotoProps) {
+/** One masonry tile; also used by the account page's shared albums. */
+export function AlbumPhoto({ image, index, title, caption, onOpen, animate }: AlbumPhotoProps) {
   const indexLabel = String(index + 1).padStart(2, "0");
 
   const tile = (

@@ -29,6 +29,9 @@ export type LibraryPhoto = {
   fullSrcSet: string;
   jpgSrc: string;
   blurSrc: string;
+  /** Signed original download — only for keyed requests and shared albums that allow downloads. */
+  originalUrl?: string | null;
+  originalName?: string | null;
 };
 
 export type LibraryAlbum = {
@@ -98,6 +101,44 @@ export function fetchLibraryAlbums(): Promise<LibraryAlbum[]> {
 async function fetchLibraryAlbumDetail(slug: string): Promise<LibraryAlbumDetail | null> {
   if (RESERVED_SLUGS.has(slug) || !/^[a-z0-9-]+$/.test(slug)) return null;
   const data = await apiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, apiKeyForRequest());
+  return data?.album ?? null;
+}
+
+// ── Albums shared with clients (account page) ────────────────────────────────
+
+export type SharedLibraryAlbum = LibraryAlbum & { downloads: boolean };
+export type SharedLibraryAlbumDetail = SharedLibraryAlbum & { photos: LibraryPhoto[] };
+
+/**
+ * The library checks the email against the album's share list; callers must pass an email the
+ * visitor has proven (the account session), since the key itself can read any shared album.
+ */
+function sharedApiKey(): string | null {
+  const key = process.env.PHOTO_API_KEY?.trim();
+  if (!key) console.warn("[photo-library] PHOTO_API_KEY not set — shared albums unavailable");
+  return key || null;
+}
+
+export async function fetchSharedLibraryAlbums(verifiedEmail: string): Promise<SharedLibraryAlbum[]> {
+  const key = sharedApiKey();
+  if (!key) return [];
+  const data = await apiGet<{ albums: SharedLibraryAlbum[] }>(
+    `/api/v1/shared?email=${encodeURIComponent(verifiedEmail)}`,
+    key,
+  );
+  return (data?.albums ?? []).filter((a) => a.photoCount > 0);
+}
+
+export async function fetchSharedLibraryAlbum(
+  slug: string,
+  verifiedEmail: string,
+): Promise<SharedLibraryAlbumDetail | null> {
+  const key = sharedApiKey();
+  if (!key || !/^[a-z0-9-]+$/.test(slug)) return null;
+  const data = await apiGet<{ album: SharedLibraryAlbumDetail }>(
+    `/api/v1/shared/${slug}?email=${encodeURIComponent(verifiedEmail)}`,
+    key,
+  );
   return data?.album ?? null;
 }
 

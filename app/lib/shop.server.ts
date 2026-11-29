@@ -714,3 +714,102 @@ export function getDeliveryContactEmail(): string | null {
 }
 
 export { isShopEmailConfigured };
+
+// ── Account page (signed-in buyers) ───────────────────────────────────────────
+
+export type AccountPurchase = {
+  paymentIntentId: string;
+  gallerySlug: string;
+  galleryTitle: string;
+  imageCount: number;
+  licenseLabel: string;
+  amountLabel: string;
+  paidAt: string;
+};
+
+/** Emails reach Stripe's search syntax as quoted literals — refuse anything that could break out. */
+function stripeSearchEmail(email: string): string | null {
+  const normalized = normalizeShopEmail(email);
+  return normalized && !/['"\\]/.test(normalized) ? normalized : null;
+}
+
+function purchaseEmails(intent: Stripe.PaymentIntent): string[] {
+  return [intent.metadata?.customerEmail, intent.metadata?.downloadEmail]
+    .map((value) => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+}
+
+function isOwnedPaidPurchase(intent: Stripe.PaymentIntent, email: string): boolean {
+  return (
+    intent.status === "succeeded" &&
+    Boolean(intent.metadata?.gallerySlug?.trim()) &&
+    purchaseEmails(intent).includes(email)
+  );
+}
+
+/** Paid shop orders made with `email` (as buyer or download email), newest first. */
+export async function fetchAccountPurchases(email: string, locale: Locale): Promise<AccountPurchase[]> {
+  const stripe = getStripe();
+  const searchEmail = stripeSearchEmail(email);
+  if (!stripe || !searchEmail) return [];
+
+  try {
+    // Stripe search can't mix AND with OR, so the two metadata fields are separate queries.
+    const results = await Promise.all(
+      ["customerEmail", "downloadEmail"].map((field) =>
+        stripe.paymentIntents.search({ query: `metadata['${field}']:'${searchEmail}'`, limit: 100 }),
+      ),
+    );
+    const intents = new Map<string, Stripe.PaymentIntent>();
+    for (const intent of results.flatMap((page) => page.data)) {
+      if (isOwnedPaidPurchase(intent, searchEmail)) intents.set(intent.id, intent);
+    }
+
+    return [...intents.values()]
+      .sort((a, b) => b.created - a.created)
+      .map((intent) => {
+        const meta = intent.metadata ?? {};
+        const gallerySlug = meta.gallerySlug!.trim();
+        return {
+          paymentIntentId: intent.id,
+          gallerySlug,
+          galleryTitle: meta.galleryTitle?.trim() || gallerySlug,
+          imageCount: parseImageKeysFromMetadata(meta)?.length ?? 0,
+          licenseLabel: shopLicenseLabel(locale, meta.licenseId === "commercial" ? "commercial" : "personal"),
+          amountLabel: formatShopMoney(intent.amount, locale),
+          paidAt: new Date(intent.created * 1000).toISOString(),
+        };
+      });
+  } catch (err) {
+    console.error("[shop] account purchases search failed:", err);
+    return [];
+  }
+}
+
+/**
+ * Fresh 7-day download link for a purchase — only when it was paid with `email`.
+ * Signed-in buyers can re-download any time; the email-link window doesn't apply to them.
+ */
+export async function accountPurchaseDownloadPath(paymentIntentId: string, email: string): Promise<string | null> {
+  const stripe = getStripe();
+  const owner = normalizeShopEmail(email);
+  if (!stripe || !owner || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) return null;
+
+  try {
+    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    if (!isOwnedPaidPurchase(intent, owner)) return null;
+    const imageKeys = parseImageKeysFromMetadata(intent.metadata ?? undefined);
+    if (!imageKeys?.length) return null;
+
+    const downloadJwt = await signShopPurchase({
+      type: "shop",
+      gallerySlug: intent.metadata.gallerySlug!.trim(),
+      imageKeys,
+      paymentIntentId: intent.id,
+    });
+    return downloadJwt ? `/shop/download?token=${encodeURIComponent(downloadJwt)}` : null;
+  } catch (err) {
+    console.error("[shop] account download failed:", err);
+    return null;
+  }
+}

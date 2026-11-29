@@ -39,7 +39,8 @@
     "projects": "Projekte",
     "photography": "Gallerie",
     "about": "Über mich",
-    "contact": "Kontakt"
+    "contact": "Kontakt",
+    "account": "Meine Fotos"
   },
   "home": {
     "hero": {
@@ -452,5 +453,39 @@
         ]
       }
     ]
+  },
+  "account": {
+    "title": "Meine Fotos",
+    "lede": "Melde dich an, um gekaufte Fotos herunterzuladen und mit dir geteilte Alben zu sehen.",
+    "signIn": "Mit Intastellar anmelden",
+    "signingIn": "Anmeldung läuft…",
+    "signOut": "Abmelden",
+    "signedInAs": "Angemeldet als {{email}}",
+    "signInFailed": "Die Anmeldung hat nicht geklappt. Bitte versuche es erneut.",
+    "popupBlocked": "Erlaube Pop-ups für diese Seite, um dich anzumelden.",
+    "notConfigured": "Die Anmeldung ist gerade nicht verfügbar.",
+    "purchasesTitle": "Käufe",
+    "purchasesEmpty": "Noch keine Käufe mit {{email}}. Mit einer anderen E-Mail gekauft? Melde dich mit diesem Konto an.",
+    "download": "Herunterladen",
+    "downloadFailed": "Dieser Download ist nicht verfügbar. Schreib mir, dann kläre ich das.",
+    "albumsTitle": "Mit dir geteilt",
+    "albumsEmpty": "Mit {{email}} sind keine Alben geteilt.",
+    "albumMeta_one": "{{count}} Foto",
+    "albumMeta_other": "{{count}} Fotos",
+    "back": "Zurück zu meinen Fotos",
+    "downloadOriginal": "Original herunterladen",
+    "downloadsHint": "Lade jedes Foto in voller Auflösung herunter.",
+    "eyebrow": "Kundenbereich",
+    "greeting": "Hallo {{name}}",
+    "greetingNoName": "Willkommen zurück",
+    "benefitDownloads": "Käufe jederzeit erneut herunterladen",
+    "benefitAlbums": "Private Alben sehen, die mit dir geteilt wurden",
+    "benefitOriginals": "Deine Fotos in voller Auflösung",
+    "signInNote": "Nutze die E-Mail, mit der du gekauft hast oder mit der ich das Album geteilt habe.",
+    "summary": "{{albums}} geteilt · {{purchases}} gekauft",
+    "openAlbum": "Album öffnen",
+    "downloadAll": "Alle herunterladen",
+    "downloadAllTooMany": "Zu viele Fotos für eine ZIP-Datei — lade sie einzeln herunter.",
+    "purchasedOn": "Gekauft am {{date}}"
   }
 }

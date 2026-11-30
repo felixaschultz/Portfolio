@@ -20,6 +20,7 @@ import {
   type Locale,
 } from "../lib/i18n";
 import { fetchSharedLibraryAlbums } from "../lib/photo-library.server";
+import { canPreviewAsAccount, previewClearCookieHeader } from "../lib/preview.server";
 import {
   fetchContactHeroPhoto,
   fetchGalleryNavList,
@@ -67,6 +68,8 @@ type SignedInData = {
   user: { email: string; name: string; firstName: string | null; image: string | null };
   /** Set when an invite link was meant for a different address than the signed-in one. */
   invitedEmail: string | null;
+  /** The site owner may turn on preview (drafts and private albums) from here. */
+  canPreview: boolean;
   albums: {
     slug: string;
     title: string;
@@ -117,6 +120,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const data: SignedInData = {
     user,
     invitedEmail: invite?.email ?? null,
+    canPreview: canPreviewAsAccount(user.email),
     albums: albums.map((album) => ({
       slug: album.slug,
       title: album.title,
@@ -179,9 +183,11 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 
   if (intent === "signout") {
-    return redirect(`/${locale}/account`, {
-      headers: { "Set-Cookie": accountClearCookieHeader(), ...PRIVATE_HEADERS },
-    });
+    // Signing out also ends preview, which may have been entered from this account.
+    const headers = new Headers(PRIVATE_HEADERS);
+    headers.append("Set-Cookie", accountClearCookieHeader());
+    headers.append("Set-Cookie", previewClearCookieHeader());
+    return redirect(`/${locale}/account`, { headers });
   }
 
   if (intent === "download") {
@@ -362,12 +368,19 @@ function SignedIn({ data, error }: { data: SignedInData; error?: string }) {
             </p>
           </div>
         </div>
-        <Form method="post">
-          <input type="hidden" name="intent" value="signout" />
-          <button type="submit" className="btn-ghost">
-            {t("account.signOut")}
-          </button>
-        </Form>
+        <div className="flex flex-wrap items-center gap-2">
+          {data.canPreview ? (
+            <a href={`/preview?redirect=${encodeURIComponent(`/${locale ?? defaultLocale}`)}`} className="btn-ghost">
+              {t("account.previewSite")}
+            </a>
+          ) : null}
+          <Form method="post">
+            <input type="hidden" name="intent" value="signout" />
+            <button type="submit" className="btn-ghost">
+              {t("account.signOut")}
+            </button>
+          </Form>
+        </div>
       </header>
 
       {error ? (

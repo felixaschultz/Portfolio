@@ -4,8 +4,9 @@ import { SignJWT, jwtVerify } from "jose";
 
 /**
  * Site preview mode: when active for a request, Sanity reads include drafts and Flickr
- * requests are OAuth-signed (private albums/photos visible). Entered from Studio via
- * `/preview`, which exchanges a short-lived Studio secret for a signed cookie.
+ * requests are OAuth-signed (private albums/photos visible). Entered via `/preview`, either from
+ * Studio (a short-lived Studio secret) or by a signed-in site account listed in PREVIEW_EMAILS;
+ * both get the same signed cookie.
  */
 
 const PREVIEW_COOKIE = "site_preview";
@@ -73,6 +74,20 @@ export async function isPreviewRequest(request: Request): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// ── Site accounts ─────────────────────────────────────────────────────────────
+
+const DEFAULT_PREVIEW_EMAILS = "felix.schultz@intastellar.com";
+
+/** Accounts (Intastellar-verified emails) that may turn on preview from the site itself. */
+export function canPreviewAsAccount(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const allowed = (process.env.PREVIEW_EMAILS ?? DEFAULT_PREVIEW_EMAILS)
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(email.trim().toLowerCase());
 }
 
 // ── Studio secrets ────────────────────────────────────────────────────────────

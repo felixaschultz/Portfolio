@@ -335,7 +335,7 @@
   },
   "privacy": {
     "title": "Privacy Policy",
-    "updated": "Last updated: October 2026",
+    "updated": "Last updated: November 2026",
     "cookieTableHeading": "Current cookies on this site",
     "intro": [
       "This policy explains what personal data this website collects, why, and what your rights are. It covers felix-schultz.net, felix-schultz.dk, and related domains operated by Intastellar Solutions, International."
@@ -359,7 +359,7 @@
           "If you buy a photo license through the shop, we process your name, email address, and — for commercial licenses — company name to create and fulfil your order.",
           "Payment is handled entirely by Stripe; we never see or store your card details. Stripe processes your payment data under its own privacy policy.",
           "We keep a record of your order — email, name, company name, the gallery and license purchased, the amount paid, and your download status — in our own database, so we can provide your downloads and handle any support request. Download links are valid for 7 days after purchase.",
-          "Your purchase confirmation and download link are sent by email via Resend, our email delivery provider, which processes your email address solely to deliver that message.",
+          "Your purchase confirmation and download link are sent by email from our own mailbox, hosted by Simply.com in Denmark, which processes your email address solely to deliver that message.",
           "Legal basis: performance of the purchase contract with you (Art. 6(1)(b) GDPR), and our legal obligation to keep accounting records (Art. 6(1)(c) GDPR, Danish Bookkeeping Act)."
         ]
       },

@@ -24,7 +24,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   const result = await sendAlbumInvites(slug, input.emails, locale);
   if (result.sent === 0 && result.failed > 0) {
-    return Response.json({ error: "the site couldn’t send the email (check RESEND_API_KEY)", ...result }, { status: 502 });
+    return Response.json({ error: "the site couldn’t send the email (check the SMTP settings on the site)", ...result }, { status: 502 });
   }
   return Response.json(result);
 }

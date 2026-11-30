@@ -334,7 +334,7 @@
   },
   "privacy": {
     "title": "Privatlivspolitik",
-    "updated": "Senest opdateret: oktober 2026",
+    "updated": "Senest opdateret: november 2026",
     "cookieTableHeading": "Aktuel oversigt over cookies på denne side",
     "intro": [
       "Denne politik beskriver, hvilke personoplysninger denne hjemmeside indsamler, hvorfor, og hvilke rettigheder du har. Den dækker felix-schultz.net, felix-schultz.dk og tilknyttede domæner drevet af Intastellar Solutions, International."
@@ -358,7 +358,7 @@
           "Når du køber en billedlicens i shoppen, behandler vi dit navn, din e-mailadresse og — ved erhvervslicens — firmanavn for at oprette og levere din ordre.",
           "Betalingen håndteres udelukkende af Stripe; vi ser eller gemmer aldrig dine kortoplysninger. Stripe behandler dine betalingsoplysninger efter egen privatlivspolitik.",
           "Vi gemmer en oversigt over din ordre — e-mail, navn, firmanavn, det galleri og den licens du har købt, det betalte beløb samt din downloadstatus — i vores egen database, så vi kan levere dine downloads og håndtere eventuel support. Downloadlinks er gyldige i 7 dage efter købet.",
-          "Din ordrebekræftelse og dit downloadlink sendes via e-mail med Resend, vores e-mailudbyder, som udelukkende behandler din e-mailadresse for at levere denne besked.",
+          "Din ordrebekræftelse og dit downloadlink sendes via e-mail fra vores egen postkasse, som hostes af Simply.com i Danmark og udelukkende behandler din e-mailadresse for at levere denne besked.",
           "Retsgrundlag: opfyldelse af købsaftalen med dig (artikel 6, stk. 1, litra b), samt vores retlige forpligtelse til bogføring (artikel 6, stk. 1, litra c, jf. bogføringsloven)."
         ]
       },

@@ -335,7 +335,7 @@
   },
   "privacy": {
     "title": "Datenschutzerklärung",
-    "updated": "Zuletzt aktualisiert: Oktober 2026",
+    "updated": "Zuletzt aktualisiert: November 2026",
     "cookieTableHeading": "Aktuelle Cookies auf dieser Website",
     "intro": [
       "Diese Erklärung beschreibt, welche personenbezogenen Daten diese Website verarbeitet, warum, und welche Rechte Sie haben. Sie gilt für felix-schultz.net, felix-schultz.dk und verbundene Domains, die von Intastellar Solutions, International betrieben werden."
@@ -359,7 +359,7 @@
           "Wenn Sie eine Bildlizenz im Shop kaufen, verarbeiten wir Ihren Namen, Ihre E-Mail-Adresse und — bei einer gewerblichen Lizenz — Ihren Firmennamen, um Ihre Bestellung anzulegen und auszuführen.",
           "Die Zahlung wird vollständig von Stripe abgewickelt; wir sehen oder speichern Ihre Kartendaten zu keinem Zeitpunkt. Stripe verarbeitet Ihre Zahlungsdaten nach eigener Datenschutzerklärung.",
           "Wir speichern einen Datensatz zu Ihrer Bestellung — E-Mail, Name, Firmenname, das gekaufte Galerie- und Lizenzpaket, den gezahlten Betrag sowie den Download-Status — in unserer eigenen Datenbank, um Ihnen den Download bereitzustellen und Support leisten zu können. Download-Links sind 7 Tage nach dem Kauf gültig.",
-          "Ihre Bestellbestätigung und Ihr Download-Link werden per E-Mail über Resend, unseren E-Mail-Versanddienstleister, versendet, der Ihre E-Mail-Adresse ausschließlich zur Zustellung dieser Nachricht verarbeitet.",
+          "Ihre Bestellbestätigung und Ihr Download-Link werden per E-Mail aus unserem eigenen Postfach versendet, das von Simply.com in Dänemark gehostet wird und Ihre E-Mail-Adresse ausschließlich zur Zustellung dieser Nachricht verarbeitet.",
           "Rechtsgrundlage: Erfüllung des Kaufvertrags mit Ihnen (Art. 6 Abs. 1 lit. b DSGVO) sowie unsere gesetzliche Pflicht zur Buchführung (Art. 6 Abs. 1 lit. c DSGVO, dänisches Buchführungsgesetz)."
         ]
       },

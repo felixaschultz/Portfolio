@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Locale } from "./i18n";
+import { sendMail } from "./mail.server";
 import { fetchSharedLibraryAlbum } from "./photo-library.server";
 import { SITE_NAME } from "./seo";
 import { normalizeShopEmail } from "./shop-email";
@@ -10,7 +11,7 @@ import { siteOriginForLocale } from "./site-domains";
  * Album invites: when an album in the photo library is shared with someone, the library asks the
  * site (signed with PHOTO_LIBRARY_INVITE_SECRET) to email them. The site re-checks with the library
  * that each address is on the album's share list before sending, so a leaked secret can't be used
- * to mail arbitrary people.
+ * to mail arbitrary people. Emails go out over SMTP (mail.server.ts).
  */
 
 const SIGNATURE_MAX_AGE_S = 300;
@@ -123,31 +124,6 @@ export function buildAlbumInviteEmail(options: {
   return { subject, html, text };
 }
 
-async function sendEmail(to: string, content: { subject: string; html: string; text: string }): Promise<boolean> {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.SHOP_EMAIL_FROM?.trim();
-  if (!apiKey || !from) {
-    console.error("[account-invite] email not configured (RESEND_API_KEY / SHOP_EMAIL_FROM)");
-    return false;
-  }
-  const replyTo = process.env.DELIVERY_CONTACT_EMAIL?.trim();
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [to], ...content, ...(replyTo?.includes("@") ? { reply_to: replyTo } : {}) }),
-    });
-    if (!res.ok) {
-      console.error("[account-invite] Resend error:", res.status, await res.text());
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error("[account-invite] send failed:", err);
-    return false;
-  }
-}
-
 /** Emails each address the album is really shared with; returns how many went out. */
 export async function sendAlbumInvites(
   albumSlug: string,
@@ -163,7 +139,7 @@ export async function sendAlbumInvites(
       result.skipped++;
       continue;
     }
-    const ok = await sendEmail(email, buildAlbumInviteEmail({ locale, albumTitle: album.title, albumSlug, email }));
+    const ok = await sendMail({ to: email, ...buildAlbumInviteEmail({ locale, albumTitle: album.title, albumSlug, email }) }, "account-invite");
     if (ok) result.sent++;
     else result.failed++;
   }

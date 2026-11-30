@@ -457,7 +457,8 @@ html.has-ambient .recommendations {
 }
 
 .home-dev-band__contact {
-  margin-top: 1.25rem;
+  display: inline-block;
+  margin-top: 1.5rem;
   padding: 0.6rem 1.1rem;
   border: 1px solid var(--color-border);
   background: transparent;

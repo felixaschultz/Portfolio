@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { isPreviewMode } from "./preview.server";
+import { runWithPreview } from "./preview.server";
 import { fetchHomeHeroPhoto } from "./sanity.server";
 
 /**
@@ -7,13 +7,16 @@ import { fetchHomeHeroPhoto } from "./sanity.server";
  * dark theme is tinted toward its dominant hue (an autumn photo gives amber accents on warm
  * brown-blacks, a winter one icy blue on cool blacks). Neutral (grey, black-and-white) photos
  * keep the default brass theme from app.css, but still glow.
+ *
+ * The mood applies for every visitor, even when the hero comes from a private album: only derived
+ * colours and a 16 px, heavily blurred colour wash leave the server — never the photo or its URL.
  */
 
 export type HeroTheme = Record<`--color-${string}`, string>;
 
 export type HeroMood = {
   theme: HeroTheme | null;
-  /** Tiny pre-blurred copy of the hero as a data URI (~1 KB), stretched behind the page. */
+  /** 16 px colour wash of the hero as a data URI (<1 KB) — too blurred to show anything but colour. */
   glow: string | null;
 };
 
@@ -23,16 +26,14 @@ const HUE_BUCKETS = 36;
 /** Below this weighted saturation the photo reads as neutral and the default theme stays. */
 const MIN_COLORFULNESS = 0.05;
 
-type CacheEntry = { at: number; mood: HeroMood; inFlight: Promise<HeroMood> | null };
-
-/** Preview can see a hero from a private album, so its mood must never be served to the public. */
-const cache = new Map<"preview" | "public", CacheEntry>();
+const entry: { at: number; mood: HeroMood; inFlight: Promise<HeroMood> | null } = {
+  at: 0,
+  mood: NO_MOOD,
+  inFlight: null,
+};
 
 /** Mood of the current home hero, cached briefly so every page can use it. Never throws. */
 export async function getHeroMood(): Promise<HeroMood> {
-  const mode = isPreviewMode() ? "preview" : "public";
-  const entry = cache.get(mode) ?? { at: 0, mood: NO_MOOD, inFlight: null };
-  cache.set(mode, entry);
   if (entry.at && Date.now() - entry.at < CACHE_MS) return entry.mood;
   entry.inFlight ??= resolveHeroMood()
     .catch((err) => {
@@ -47,7 +48,8 @@ export async function getHeroMood(): Promise<HeroMood> {
 }
 
 async function resolveHeroMood(): Promise<HeroMood> {
-  const hero = await fetchHomeHeroPhoto();
+  // Resolved with preview access so a hero from a private album still sets the mood (see above).
+  const hero = await runWithPreview(true, () => fetchHomeHeroPhoto());
   // The small blur placeholder is plenty for a colour read and much cheaper to fetch.
   const url = hero?.blurSrc && /^https?:\/\//.test(hero.blurSrc) ? hero.blurSrc : hero?.src;
   if (!url) return NO_MOOD;
@@ -56,7 +58,7 @@ async function resolveHeroMood(): Promise<HeroMood> {
   const image = sharp(Buffer.from(await res.arrayBuffer()));
   const [{ data }, glow] = await Promise.all([
     image.clone().resize(48, 48, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
-    image.clone().resize(32, 32, { fit: "inside" }).blur(1.2).webp({ quality: 60 }).toBuffer(),
+    image.clone().resize(16, 16, { fit: "inside" }).blur(3).webp({ quality: 50 }).toBuffer(),
   ]);
   const mood = dominantHue(data);
   return {

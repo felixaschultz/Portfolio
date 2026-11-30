@@ -9,7 +9,7 @@ import { PreviewBanner } from "./components/PreviewBanner";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { defaultLocale, isValidLocale } from "./lib/i18n";
 import { getGtmId } from "./lib/gtm";
-import { getHeroTheme } from "./lib/hero-theme.server";
+import { getHeroMood } from "./lib/hero-theme.server";
 import { isPreviewMode, isPreviewRequest, runWithPreview } from "./lib/preview.server";
 import "./app.css";
 
@@ -28,7 +28,7 @@ const previewMiddleware: Route.MiddlewareFunction = async ({ request }, next) =>
 export const middleware: Route.MiddlewareFunction[] = [previewMiddleware];
 
 export async function loader() {
-  return { preview: isPreviewMode(), heroTheme: await getHeroTheme() };
+  return { preview: isPreviewMode(), heroMood: await getHeroMood() };
 }
 
 export const links: Route.LinksFunction = () => [
@@ -54,7 +54,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const lang = isValidLocale(locale ?? "") ? locale : defaultLocale;
 
   return (
-    <html lang={lang} style={(rootData?.heroTheme ?? undefined) as React.CSSProperties | undefined} suppressHydrationWarning>
+    <html
+      lang={lang}
+      className={rootData?.heroMood.glow ? "has-ambient" : undefined}
+      style={(rootData?.heroMood.theme ?? undefined) as React.CSSProperties | undefined}
+      suppressHydrationWarning
+    >
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -80,6 +85,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         {gtmId ? <GoogleTagManagerNoScript containerId={gtmId} /> : null}
+        {rootData?.heroMood.glow ? (
+          // The home hero, blurred, behind every page — the site takes on its colours.
+          <div className="site-ambient" aria-hidden>
+            <img src={rootData.heroMood.glow} alt="" />
+          </div>
+        ) : null}
         <div id="root-app">{children}</div>
         {rootData?.preview ? <PreviewBanner /> : null}
         <ScrollRestoration />

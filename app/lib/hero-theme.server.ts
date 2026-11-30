@@ -3,55 +3,66 @@ import { isPreviewMode } from "./preview.server";
 import { fetchHomeHeroPhoto } from "./sanity.server";
 
 /**
- * Tints the site's dark theme toward the home hero photo's dominant hue: an autumn photo
- * gives amber accents on warm brown-blacks, a winter one icy blue on cool blacks. Neutral
- * (grey, black-and-white) photos keep the default brass theme from app.css.
+ * The site's mood follows the home hero photo: a blurred copy glows behind every page, and the
+ * dark theme is tinted toward its dominant hue (an autumn photo gives amber accents on warm
+ * brown-blacks, a winter one icy blue on cool blacks). Neutral (grey, black-and-white) photos
+ * keep the default brass theme from app.css, but still glow.
  */
 
 export type HeroTheme = Record<`--color-${string}`, string>;
 
+export type HeroMood = {
+  theme: HeroTheme | null;
+  /** Tiny pre-blurred copy of the hero as a data URI (~1 KB), stretched behind the page. */
+  glow: string | null;
+};
+
+const NO_MOOD: HeroMood = { theme: null, glow: null };
 const CACHE_MS = 10 * 60_000;
 const HUE_BUCKETS = 36;
 /** Below this weighted saturation the photo reads as neutral and the default theme stays. */
 const MIN_COLORFULNESS = 0.05;
 
-type CacheEntry = { at: number; theme: HeroTheme | null; inFlight: Promise<HeroTheme | null> | null };
+type CacheEntry = { at: number; mood: HeroMood; inFlight: Promise<HeroMood> | null };
 
-/** Preview can see a hero from a private album, so its theme must never be served to the public. */
+/** Preview can see a hero from a private album, so its mood must never be served to the public. */
 const cache = new Map<"preview" | "public", CacheEntry>();
 
-/** Theme for the current home hero, cached briefly so every page can use it. Never throws. */
-export async function getHeroTheme(): Promise<HeroTheme | null> {
+/** Mood of the current home hero, cached briefly so every page can use it. Never throws. */
+export async function getHeroMood(): Promise<HeroMood> {
   const mode = isPreviewMode() ? "preview" : "public";
-  const entry = cache.get(mode) ?? { at: 0, theme: null, inFlight: null };
+  const entry = cache.get(mode) ?? { at: 0, mood: NO_MOOD, inFlight: null };
   cache.set(mode, entry);
-  if (entry.at && Date.now() - entry.at < CACHE_MS) return entry.theme;
-  entry.inFlight ??= resolveHeroTheme()
+  if (entry.at && Date.now() - entry.at < CACHE_MS) return entry.mood;
+  entry.inFlight ??= resolveHeroMood()
     .catch((err) => {
       console.error("[hero-theme]", err);
-      return entry.theme;
+      return entry.mood;
     })
-    .then((theme) => {
-      Object.assign(entry, { at: Date.now(), theme, inFlight: null });
-      return theme;
+    .then((mood) => {
+      Object.assign(entry, { at: Date.now(), mood, inFlight: null });
+      return mood;
     });
   return entry.inFlight;
 }
 
-async function resolveHeroTheme(): Promise<HeroTheme | null> {
+async function resolveHeroMood(): Promise<HeroMood> {
   const hero = await fetchHomeHeroPhoto();
   // The small blur placeholder is plenty for a colour read and much cheaper to fetch.
   const url = hero?.blurSrc && /^https?:\/\//.test(hero.blurSrc) ? hero.blurSrc : hero?.src;
-  if (!url) return null;
+  if (!url) return NO_MOOD;
   const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`hero image HTTP ${res.status}`);
-  const { data } = await sharp(Buffer.from(await res.arrayBuffer()))
-    .resize(48, 48, { fit: "inside" })
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  const image = sharp(Buffer.from(await res.arrayBuffer()));
+  const [{ data }, glow] = await Promise.all([
+    image.clone().resize(48, 48, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
+    image.clone().resize(32, 32, { fit: "inside" }).blur(1.2).webp({ quality: 60 }).toBuffer(),
+  ]);
   const mood = dominantHue(data);
-  return mood ? themeFor(mood.hue, mood.saturation) : null;
+  return {
+    theme: mood ? themeFor(mood.hue, mood.saturation) : null,
+    glow: `data:image/webp;base64,${glow.toString("base64")}`,
+  };
 }
 
 /** Hue (0–360) and saturation (0–1) of the strongest colour, weighted toward vivid mid-tones. */

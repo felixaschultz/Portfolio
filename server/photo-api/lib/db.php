@@ -70,6 +70,10 @@ const MIGRATIONS = [
         ALTER TABLE albums ADD COLUMN shared_with TEXT NOT NULL DEFAULT '[]';
         ALTER TABLE albums ADD COLUMN share_downloads INTEGER NOT NULL DEFAULT 0;
         SQL,
+    // Secret directory name for a private album's static image copies (/media/x/{token}/…).
+    5 => <<<SQL
+        ALTER TABLE albums ADD COLUMN media_token TEXT;
+        SQL,
 ];
 
 function db(): PDO

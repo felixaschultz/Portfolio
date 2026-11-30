@@ -18,6 +18,9 @@ try {
     if (preg_match('#^/media/([a-f0-9]{16})/(\d+)\.(webp|jpg)$#', $path, $m)) {
         serve_public_variant($m[1], (int) $m[2], $m[3]);
     }
+    if (preg_match('#^/media/x/([a-f0-9]{32})/([a-f0-9]{16})/(\d+)\.(webp|jpg)$#', $path, $m)) {
+        serve_secret_variant($m[1], $m[2], (int) $m[3], $m[4]);
+    }
     if (preg_match('#^/p/([a-f0-9]{16})/(\d+)\.(webp|jpg)$#', $path, $m)) {
         serve_private_variant($m[1], (int) $m[2], $m[3]);
     }

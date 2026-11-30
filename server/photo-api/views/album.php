@@ -91,6 +91,9 @@ $tagSuggestions = array_values(array_filter($taxonomy['tags'], fn($t) => !in_arr
                 <?php if ($sharedWith): ?>
                     <button type="button" class="button button--small" data-album-invite="<?= e($album['id']) ?>">Send invite again to all</button>
                 <?php endif; ?>
+                <?php if ($album['visibility'] === 'private'): ?>
+                    <button type="button" class="button button--small" data-album-reset-links="<?= e($album['id']) ?>" title="Every image link handed out so far stops working">Reset private links</button>
+                <?php endif; ?>
             </div>
             <span class="muted small">The email explains how to create a free Intastellar account if they don’t have one.</span>
         </fieldset>

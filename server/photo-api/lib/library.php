@@ -18,10 +18,40 @@ function public_variant_path(string $photoId, int $width, string $format): strin
     return MEDIA_DIR . "/$photoId/$width.$format";
 }
 
-/** Private variants are only ever served through PHP after a signature check. */
+/** Private variants behind /p/ (signed, expiring) are only ever served through PHP after a signature check. */
 function private_variant_path(string $photoId, int $width, string $format): string
 {
     return STORAGE_DIR . "/cache/$photoId/$width.$format";
+}
+
+/**
+ * Private variants for the site and shared albums: under the album's secret token, so Apache
+ * serves them from disk like public ones (every PHP hit counts against the host's process limit).
+ */
+function secret_variant_path(string $token, string $photoId, int $width, string $format): string
+{
+    return MEDIA_DIR . "/x/$token/$photoId/$width.$format";
+}
+
+/** The album's secret media token, created on first use. */
+function album_media_token(string $albumId): string
+{
+    $token = (string) (db_one('SELECT media_token FROM albums WHERE id = ?', [$albumId])['media_token'] ?? '');
+    if ($token === '') {
+        $token = random_id(16);
+        db_run('UPDATE albums SET media_token = ? WHERE id = ?', [$token, $albumId]);
+    }
+    return $token;
+}
+
+/** Invalidates every secret image link of the album; a new token is made on next use. */
+function rotate_album_media_token(array $album): void
+{
+    $token = (string) (db_one('SELECT media_token FROM albums WHERE id = ?', [$album['id']])['media_token'] ?? '');
+    if ($token !== '' && preg_match('/^[a-f0-9]{32}$/', $token)) {
+        remove_dir(MEDIA_DIR . "/x/$token");
+    }
+    db_run('UPDATE albums SET media_token = NULL WHERE id = ?', [$album['id']]);
 }
 
 function remove_dir(string $dir): void
@@ -39,10 +69,14 @@ function remove_dir(string $dir): void
 }
 
 /** Drops every rendered copy of a photo (they're re-rendered on demand). */
-function purge_variants(string $photoId): void
+function purge_variants(array $photo): void
 {
-    remove_dir(MEDIA_DIR . "/$photoId");
-    remove_dir(STORAGE_DIR . "/cache/$photoId");
+    remove_dir(MEDIA_DIR . "/{$photo['id']}");
+    remove_dir(STORAGE_DIR . "/cache/{$photo['id']}");
+    $token = (string) (db_one('SELECT media_token FROM albums WHERE id = ?', [$photo['album_id']])['media_token'] ?? '');
+    if ($token !== '') {
+        remove_dir(MEDIA_DIR . "/x/$token/{$photo['id']}");
+    }
 }
 
 // ── Albums ────────────────────────────────────────────────────────────────────
@@ -270,6 +304,13 @@ function update_album(array $album, array $input): array
             remove_dir(MEDIA_DIR . '/' . $photo['id']);
         }
     }
+    // Going public (secret copies are no longer needed) or someone lost access: their saved
+    // image links must stop working.
+    $removedShares = array_key_exists('shared_with', $input)
+        && array_diff(album_shared_with($album), normalize_emails($input['shared_with']));
+    if (($visibility === 'public' && $album['visibility'] === 'private') || $removedShares) {
+        rotate_album_media_token($album);
+    }
     return find_album($album['id']);
 }
 
@@ -278,6 +319,7 @@ function delete_album(array $album): void
     foreach (album_photos($album['id']) as $photo) {
         delete_photo_files($photo);
     }
+    rotate_album_media_token($album);
     db_run('DELETE FROM albums WHERE id = ?', [$album['id']]);
 }
 
@@ -387,7 +429,7 @@ function update_photo(array $photo, array $input): array
 function delete_photo_files(array $photo): void
 {
     @unlink(original_path($photo));
-    purge_variants($photo['id']);
+    purge_variants($photo);
 }
 
 function delete_photo(array $photo): void

@@ -187,6 +187,9 @@ function handle_action(string $name): never
             case 'album-invite':
                 $album = $albumFrom();
                 json_response(['invited' => send_share_invites($album, album_shared_with($album), (string) ($input['invite_locale'] ?? 'da'))]);
+            case 'album-reset-links':
+                rotate_album_media_token($albumFrom());
+                json_response(['ok' => true]);
             case 'album-delete':
                 delete_album($albumFrom());
                 json_response(['ok' => true, 'url' => '/']);

@@ -5,7 +5,9 @@ defined('PHOTO_API') || exit;
 /**
  * URL scheme:
  *   /media/{id}/{w}.{webp|jpg}          public albums — rendered once, then served by Apache from disk
- *   /p/{id}/{w}.{webp|jpg}?e=…&s=…      private albums — HMAC-signed and expiring, always via PHP
+ *   /media/x/{token}/{id}/{w}.{webp|jpg} private albums — under the album's secret token; rendered once,
+ *                                       then served by Apache from disk. Rotating the token revokes them.
+ *   /p/{id}/{w}.{webp|jpg}?e=…&s=…      private albums (older links) — HMAC-signed and expiring, always via PHP
  *   /original/{id}?e=…&s=…              untouched original download (signed, or dashboard session)
  */
 
@@ -40,7 +42,7 @@ function variant_url(array $photo, string $visibility, int $width, string $forma
 {
     return $visibility === 'public'
         ? base_url("/media/{$photo['id']}/$width.$format")
-        : signed_url("/p/{$photo['id']}/$width.$format");
+        : base_url('/media/x/' . album_media_token($photo['album_id']) . "/{$photo['id']}/$width.$format");
 }
 
 /**
@@ -104,6 +106,34 @@ function serve_public_variant(string $photoId, int $width, string $format): neve
     $dest = public_variant_path($photoId, $width, $format);
     ensure_variant($photo, $width, $format, $dest);
     send_image_file($dest, $format, 'public, max-age=31536000, immutable');
+}
+
+/** Browsers may keep private albums' secret copies, shared caches must not (overrides the root .htaccess). */
+function ensure_secret_media_htaccess(): void
+{
+    $file = MEDIA_DIR . '/x/.htaccess';
+    if (is_file($file)) {
+        return;
+    }
+    if (!is_dir(dirname($file))) {
+        mkdir(dirname($file), 0755, true);
+    }
+    file_put_contents($file, "<IfModule mod_headers.c>\n    Header set Cache-Control \"private, max-age=604800\"\n</IfModule>\n");
+}
+
+/** First request for a private size under the album's secret token: render it where Apache serves it. */
+function serve_secret_variant(string $token, string $photoId, int $width, string $format): never
+{
+    validate_variant_request($width, $format);
+    $photo = find_photo_with_album($photoId);
+    $albumToken = $photo ? (string) (db_one('SELECT media_token FROM albums WHERE id = ?', [$photo['album_id']])['media_token'] ?? '') : '';
+    if (!$photo || $photo['album_visibility'] !== 'private' || $albumToken === '' || !hash_equals($albumToken, $token)) {
+        abort(404);
+    }
+    $dest = secret_variant_path($token, $photoId, $width, $format);
+    ensure_secret_media_htaccess();
+    ensure_variant($photo, $width, $format, $dest);
+    send_image_file($dest, $format, 'private, max-age=604800');
 }
 
 function serve_private_variant(string $photoId, int $width, string $format): never

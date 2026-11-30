@@ -144,6 +144,21 @@
     }
   });
 
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-album-reset-links]");
+    if (!button) return;
+    if (!confirm("Make every image link of this album handed out so far stop working? People it’s shared with keep access through the site.")) return;
+    button.disabled = true;
+    try {
+      await action("album-reset-links", { albumId: button.dataset.albumResetLinks });
+      toast("Private links reset");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   // ── Thumbnails ─────────────────────────────────────────────────────────────
 
   // Sizes render on first request and the host caps concurrent PHP workers (HTTP 508),

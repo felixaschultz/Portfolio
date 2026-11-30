@@ -1,18 +1,24 @@
 {
   "search": {
     "title": "Search",
-    "placeholder": "Search projects, galleries…",
-    "placeholderPhotography": "Search galleries…",
+    "placeholder": "Search albums, places, dates…",
     "close": "Close",
     "noResults": "No results found",
     "loading": "Loading search…",
     "loadError": "Search is temporarily unavailable.",
     "open": "Search",
     "shortcut": "⌘K",
-    "types": {
-      "project": "Project",
-      "gallery": "Gallery",
-      "page": "Page"
+    "latest": "Latest albums",
+    "photoCount_one": "{{count}} photo",
+    "photoCount_other": "{{count}} photos",
+    "albumCount_one": "{{count}} album",
+    "albumCount_other": "{{count}} albums",
+    "groups": {
+      "album": "Albums",
+      "photo": "Photos",
+      "category": "Categories",
+      "tag": "Tags",
+      "page": "Pages"
     }
   },
   "seo": {

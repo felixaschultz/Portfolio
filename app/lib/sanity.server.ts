@@ -536,6 +536,44 @@ export async function fetchGalleryBySlug(slug: string): Promise<GalleryDocument 
   }
 }
 
+/** Gallery images with alt text or a caption, for site search. */
+export async function fetchTitledSanityPhotos(): Promise<photoLibrary.TitledPhoto[]> {
+  const client = getSanityClient();
+  if (!client) return [];
+  type Row = {
+    slug: string;
+    title?: LocalizedString;
+    takenAt?: string;
+    images?: { _key: string; alt?: string; caption?: string | LocalizedString; url?: string }[];
+  };
+  try {
+    const rows = await client.fetch<Row[]>(
+      `*[_type == "gallery" && defined(slug.current)]{
+        "slug": slug.current, title, takenAt,
+        "images": images[(defined(alt) && alt != "") || defined(caption)]{ _key, alt, caption, "url": image.asset->url }
+      }[count(images) > 0]`,
+    );
+    return rows.flatMap((gallery) =>
+      (gallery.images ?? []).flatMap((image) => {
+        const caption = typeof image.caption === "string" ? image.caption : image.caption?.en;
+        if (!image.url || !(image.alt || caption)) return [];
+        return [{
+          key: image._key,
+          albumSlug: gallery.slug,
+          albumTitle: gallery.title?.en ?? gallery.slug,
+          title: caption || null,
+          alt: image.alt || null,
+          takenAt: gallery.takenAt ?? null,
+          thumb: `${image.url}?w=320&h=320&fit=crop&auto=format`,
+        }];
+      }),
+    );
+  } catch (err) {
+    console.error("[sanity] fetchTitledSanityPhotos failed:", err);
+    return [];
+  }
+}
+
 export async function fetchPublishedGalleryCategories(): Promise<GalleryCategoryRef[]> {
   const client = getSanityClient();
   if (!client) return [];

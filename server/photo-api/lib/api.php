@@ -6,6 +6,7 @@ defined('PHOTO_API') || exit;
  * Read API for the portfolio site.
  *   GET /api/v1/albums           album list (with cover)
  *   GET /api/v1/albums/{slug}    album + photos
+ *   GET /api/v1/photos/titled    photos with a title or alt text in public albums (site search)
  * Without a key only public albums are visible. With `Authorization: Bearer <api_key>`
  * (site preview mode) private albums are included, with signed image URLs.
  *
@@ -271,6 +272,24 @@ function handle_api(string $path): never
             json_response(['error' => 'Not found'], 404, api_headers($authorized));
         }
         json_response(['album' => api_album($album, $authorized, true)], 200, api_headers($authorized));
+    }
+    if ($path === '/api/v1/photos/titled') {
+        $rows = db_all(
+            "SELECT p.*, a.slug AS album_slug, a.title AS album_title FROM photos p
+             JOIN albums a ON a.id = p.album_id
+             WHERE a.visibility = 'public' AND (p.title != '' OR p.alt != '')
+             ORDER BY p.taken_at IS NULL, p.taken_at DESC LIMIT 2000",
+        );
+        $photos = array_map(fn($p) => [
+            'id' => $p['id'],
+            'albumSlug' => $p['album_slug'],
+            'albumTitle' => $p['album_title'],
+            'title' => $p['title'] !== '' ? $p['title'] : null,
+            'alt' => $p['alt'] !== '' ? $p['alt'] : null,
+            'takenAt' => $p['taken_at'],
+            'thumbSrc' => variant_url($p, 'public', 320),
+        ], $rows);
+        json_response(['photos' => $photos], 200, api_headers(false));
     }
     if ($path === '/api/v1/shared' || preg_match('#^/api/v1/shared/([a-z0-9-]+)$#', $path, $m)) {
         $email = mb_strtolower(trim((string) ($_GET['email'] ?? '')));

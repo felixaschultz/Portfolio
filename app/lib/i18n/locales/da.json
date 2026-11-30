@@ -1,18 +1,24 @@
 {
   "search": {
     "title": "Søg",
-    "placeholder": "Søg projekter, gallerier…",
-    "placeholderPhotography": "Søg gallerier…",
+    "placeholder": "Søg i albums, steder, datoer…",
     "close": "Luk",
     "noResults": "Ingen resultater",
     "loading": "Indlæser søgning…",
     "loadError": "Søgning er midlertidigt utilgængelig.",
     "open": "Søg",
     "shortcut": "⌘K",
-    "types": {
-      "project": "Projekt",
-      "gallery": "Galleri",
-      "page": "Side"
+    "latest": "Nyeste albums",
+    "photoCount_one": "{{count}} billede",
+    "photoCount_other": "{{count}} billeder",
+    "albumCount_one": "{{count}} album",
+    "albumCount_other": "{{count}} albums",
+    "groups": {
+      "album": "Albums",
+      "photo": "Billeder",
+      "category": "Kategorier",
+      "tag": "Tags",
+      "page": "Sider"
     }
   },
   "seo": {

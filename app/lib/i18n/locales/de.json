@@ -1,18 +1,24 @@
 {
   "search": {
     "title": "Suche",
-    "placeholder": "Projekte, Galerien suchen…",
-    "placeholderPhotography": "Galerien suchen…",
+    "placeholder": "Alben, Orte, Daten suchen…",
     "close": "Schließen",
     "noResults": "Keine Ergebnisse",
     "loading": "Suche wird geladen…",
     "loadError": "Suche ist vorübergehend nicht verfügbar.",
     "open": "Suche",
     "shortcut": "⌘K",
-    "types": {
-      "project": "Projekt",
-      "gallery": "Galerie",
-      "page": "Seite"
+    "latest": "Neueste Alben",
+    "photoCount_one": "{{count}} Foto",
+    "photoCount_other": "{{count}} Fotos",
+    "albumCount_one": "{{count}} Album",
+    "albumCount_other": "{{count}} Alben",
+    "groups": {
+      "album": "Alben",
+      "photo": "Fotos",
+      "category": "Kategorien",
+      "tag": "Tags",
+      "page": "Seiten"
     }
   },
   "seo": {

@@ -1,9 +1,8 @@
-import { matchSorter } from "match-sorter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useLocation } from "react-router";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { Locale } from "../lib/i18n";
-import type { SearchIndexItem } from "../lib/search";
+import { prepareSearchIndex, searchIndex, type SearchIndexItem } from "../lib/search";
 import { Modal } from "./Modal";
 
 type SearchDialogProps = {
@@ -15,9 +14,8 @@ type SearchDialogProps = {
 export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isPhotographySection = location.pathname.includes("/photography");
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [items, setItems] = useState<SearchIndexItem[]>([]);
@@ -30,7 +28,7 @@ export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
   }, [locale]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || items.length > 0) return;
 
     let cancelled = false;
     setLoading(true);
@@ -54,26 +52,11 @@ export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
     return () => {
       cancelled = true;
     };
-  }, [open, locale]);
+  }, [open, locale, items.length]);
 
-  const results = useMemo(() => {
-    const list = items ?? [];
-    let matched: SearchIndexItem[];
-    if (!query.trim()) {
-      matched = list.slice(0, 12);
-    } else {
-      matched = matchSorter(list, query.trim(), {
-        keys: ["title", "excerpt", "keywords", "type"],
-        threshold: matchSorter.rankings.CONTAINS,
-      }).slice(0, 12);
-    }
-    if (isPhotographySection) {
-      const galleries = matched.filter((i) => i.type === "gallery");
-      const rest = matched.filter((i) => i.type !== "gallery");
-      return [...galleries, ...rest];
-    }
-    return matched;
-  }, [items, query, isPhotographySection]);
+  const prepared = useMemo(() => prepareSearchIndex(items), [items]);
+  const groups = useMemo(() => searchIndex(prepared, query), [prepared, query]);
+  const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
   const goTo = useCallback(
     (item: SearchIndexItem) => {
@@ -96,25 +79,57 @@ export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
     setActiveIndex(0);
   }, [query]);
 
+  // Keep the keyboard selection in view.
+  useEffect(() => {
+    listRef.current?.querySelector(`[data-result-index="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActiveIndex((i) => Math.min(i + 1, Math.max(0, results.length - 1)));
+        setActiveIndex((i) => Math.min(i + 1, Math.max(0, flat.length - 1)));
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
         setActiveIndex((i) => Math.max(i - 1, 0));
       }
-      if (e.key === "Enter" && results[activeIndex]) {
+      if (e.key === "Enter" && flat[activeIndex]) {
         e.preventDefault();
-        goTo(results[activeIndex]);
+        goTo(flat[activeIndex]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, results, activeIndex, goTo]);
+  }, [open, flat, activeIndex, goTo]);
+
+  const formatDate = (iso: string) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime())
+      ? ""
+      : date.toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  };
+
+  const metaLine = (item: SearchIndexItem) => {
+    const parts: string[] = [];
+    if (item.type === "album") {
+      if (item.date) parts.push(formatDate(item.date));
+      if (item.count) parts.push(t("search.photoCount", { count: item.count }));
+      if (item.excerpt) parts.push(item.excerpt);
+    } else if (item.type === "category" || item.type === "tag") {
+      if (item.count) parts.push(t("search.albumCount", { count: item.count }));
+      if (item.excerpt) parts.push(item.excerpt);
+    } else if (item.type === "photo") {
+      if (item.excerpt) parts.push(item.excerpt);
+      if (item.date) parts.push(formatDate(item.date));
+    } else if (item.excerpt) {
+      parts.push(item.excerpt);
+    }
+    return parts.filter(Boolean).join(" · ");
+  };
+
+  let index = -1;
 
   return (
     <Modal
@@ -122,13 +137,10 @@ export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
       onClose={onClose}
       ariaLabel={t("search.title")}
       positionClassName="modal-overlay--responsive"
-      panelClassName="max-w-xl overflow-hidden rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-2xl sm:rounded-2xl"
+      panelClassName="search-dialog max-w-2xl overflow-hidden rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-2xl sm:rounded-2xl"
     >
       <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
-        <span className="hidden text-[var(--color-muted)] sm:inline" aria-hidden>
-          ⌘K
-        </span>
-        <span className="text-[var(--color-muted)] sm:hidden" aria-hidden>
+        <span className="text-[var(--color-muted)]" aria-hidden>
           ⌕
         </span>
         <input
@@ -136,60 +148,77 @@ export function SearchDialog({ locale, open, onClose }: SearchDialogProps) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={isPhotographySection ? t("search.placeholderPhotography") : t("search.placeholder")}
-          className="min-h-11 flex-1 bg-transparent text-base text-[var(--color-text)] outline-none placeholder:text-[var(--color-muted)] sm:text-sm"
+          placeholder={t("search.placeholder")}
+          className="min-h-11 flex-1 bg-transparent text-base text-[var(--color-text)] outline-none placeholder:text-[var(--color-muted)]"
           autoComplete="off"
           spellCheck={false}
+          aria-controls="search-results"
+          aria-activedescendant={flat[activeIndex] ? `search-result-${activeIndex}` : undefined}
         />
+        <kbd className="hidden rounded border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-muted)] sm:inline">
+          esc
+        </kbd>
         <button
           type="button"
           onClick={onClose}
-          className="min-h-11 shrink-0 px-2 text-sm text-[var(--color-muted)] hover:text-[var(--color-text)]"
+          className="min-h-11 shrink-0 px-2 text-sm text-[var(--color-muted)] hover:text-[var(--color-text)] sm:hidden"
         >
           {t("search.close")}
         </button>
       </div>
 
-      <ul className="max-h-[min(50vh,400px)] overflow-y-auto p-2">
+      <div ref={listRef} id="search-results" role="listbox" className="search-dialog__results">
         {loading ? (
-          <li className="px-3 py-6 text-center text-sm text-[var(--color-muted)]">
-            {t("search.loading")}
-          </li>
+          <p className="search-dialog__status">{t("search.loading")}</p>
         ) : loadError ? (
-          <li className="px-3 py-6 text-center text-sm text-[var(--color-muted)]">
-            {t("search.loadError")}
-          </li>
-        ) : results.length === 0 ? (
-          <li className="px-3 py-6 text-center text-sm text-[var(--color-muted)]">
-            {t("search.noResults")}
-          </li>
+          <p className="search-dialog__status">{t("search.loadError")}</p>
+        ) : flat.length === 0 ? (
+          <p className="search-dialog__status">{t("search.noResults")}</p>
         ) : (
-          results.map((item, index) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => goTo(item)}
-                onMouseEnter={() => setActiveIndex(index)}
-                className={`flex w-full flex-col gap-0.5 rounded-xl px-3 py-2.5 text-left transition ${
-                  index === activeIndex
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-text)]"
-                    : "text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)]/50"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-accent)]">
-                    {t(`search.types.${item.type}`)}
-                  </span>
-                  <span className="font-medium text-[var(--color-text)]">{item.title}</span>
-                </span>
-                {item.excerpt ? (
-                  <span className="line-clamp-1 text-sm">{item.excerpt}</span>
-                ) : null}
-              </button>
-            </li>
+          groups.map((group) => (
+            <section key={group.type} className="search-dialog__group" aria-label={t(`search.groups.${group.type}`)}>
+              <h3 className="search-dialog__group-title">
+                {!query.trim() && group.type === "album" ? t("search.latest") : t(`search.groups.${group.type}`)}
+              </h3>
+              <ul>
+                {group.items.map((item) => {
+                  index += 1;
+                  const i = index;
+                  const active = i === activeIndex;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        id={`search-result-${i}`}
+                        role="option"
+                        aria-selected={active}
+                        data-result-index={i}
+                        onClick={() => goTo(item)}
+                        onMouseMove={() => setActiveIndex(i)}
+                        className={`search-result search-result--${item.type}${active ? " is-active" : ""}`}
+                      >
+                        {item.thumb ? (
+                          <img className="search-result__thumb" src={item.thumb} alt="" loading="lazy" decoding="async" />
+                        ) : (
+                          <span className="search-result__thumb search-result__thumb--empty" aria-hidden>
+                            {item.type === "tag" ? "#" : "→"}
+                          </span>
+                        )}
+                        <span className="search-result__text">
+                          <span className="search-result__title">{item.title}</span>
+                          {metaLine(item) ? (
+                            <span className="search-result__meta">{metaLine(item)}</span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))
         )}
-      </ul>
+      </div>
     </Modal>
   );
 }

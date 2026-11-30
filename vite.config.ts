@@ -44,9 +44,6 @@ export default defineConfig(async () => {
             if (/node_modules\/stripe\//.test(id)) {
               return "stripe-server";
             }
-            if (id.includes("node_modules/match-sorter")) {
-              return "search";
-            }
           },
         },
       },

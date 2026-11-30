@@ -142,6 +142,34 @@ export async function fetchSharedLibraryAlbum(
   return data?.album ?? null;
 }
 
+// ── Search ────────────────────────────────────────────────────────────────────
+
+export type TitledPhoto = {
+  /** Image key as albums use it, for galleryPhotoPath(). */
+  key: string;
+  albumSlug: string;
+  albumTitle: string;
+  title: string | null;
+  alt: string | null;
+  takenAt: string | null;
+  thumb: string;
+};
+
+/** Photos with a title or alt text in public albums — one request, for site search. */
+export async function fetchTitledLibraryPhotos(): Promise<TitledPhoto[]> {
+  type Row = { id: string; albumSlug: string; albumTitle: string; title: string | null; alt: string | null; takenAt: string | null; thumbSrc: string };
+  const data = await apiGet<{ photos: Row[] }>("/api/v1/photos/titled", null);
+  return (data?.photos ?? []).map((p) => ({
+    key: `library-${p.id}`,
+    albumSlug: p.albumSlug,
+    albumTitle: p.albumTitle,
+    title: p.title,
+    alt: p.alt,
+    takenAt: p.takenAt,
+    thumb: p.thumbSrc,
+  }));
+}
+
 // ── Studio pickers ────────────────────────────────────────────────────────────
 
 /** Every album incl. private ones — only for signed-in Studio sessions (see api.studio.library.*). */

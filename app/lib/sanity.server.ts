@@ -1088,6 +1088,45 @@ type LibraryPickImage = {
  * Albums the current request may show, by slug — library picks from albums that went private
  * (or were deleted) are skipped, since their public image URLs stop working.
  */
+const FLICKR_SECRETS_TTL_MS = 10 * 60_000;
+const flickrAlbumPhotosCache = new Map<string, { promise: Promise<flickrLib.FlickrPhotoRaw[]>; expiresAt: number }>();
+
+/** Album photo rows, cached briefly; keyed by preview so private albums' rows never reach public pages. */
+function cachedFlickrAlbumPhotos(albumId: string): Promise<flickrLib.FlickrPhotoRaw[]> {
+  const cacheKey = `${isPreviewMode() ? "preview" : "public"}:${albumId}`;
+  const cached = flickrAlbumPhotosCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = flickrLib.fetchFlickrAlbumPhotosRaw(albumId);
+  flickrAlbumPhotosCache.set(cacheKey, { promise, expiresAt: Date.now() + FLICKR_SECRETS_TTL_MS });
+  return promise;
+}
+
+/**
+ * Flickr gives a photo a new secret when its privacy changes (e.g. an album made private), which
+ * breaks the static URLs saved with Studio picks. Swap in the album's current server/secret/URL.
+ */
+async function withCurrentFlickrSecrets(rows: HomePageFavoriteRow[]): Promise<HomePageFavoriteRow[]> {
+  const albumIds = [...new Set(rows.flatMap((r) => (r.flickrPhotoId && r.flickrAlbumId ? [r.flickrAlbumId] : [])))];
+  if (albumIds.length === 0) return rows;
+  const photosByAlbum = new Map(
+    await Promise.all(albumIds.map(async (id) => [id, await cachedFlickrAlbumPhotos(id)] as const)),
+  );
+  return rows.map((row) => {
+    const photo = row.flickrAlbumId ? photosByAlbum.get(row.flickrAlbumId)?.find((p) => p.id === row.flickrPhotoId) : undefined;
+    if (!photo?.server || !photo.secret || photo.secret === row.flickrSecret) return row;
+    // Keep the size that was picked (`…_k.jpg`); the large sizes have their own secret, so use Flickr's URL.
+    const size = /_([a-z])\.jpg$/.exec(row.flickrPhotoUrl ?? "")?.[1];
+    const sizedUrl = size ? (photo as Record<string, unknown>)[`url_${size}`] : undefined;
+    return {
+      ...row,
+      flickrServer: photo.server,
+      flickrSecret: photo.secret,
+      flickrPhotoUrl: typeof sizedUrl === "string" ? sizedUrl : (photo.url_b ?? photo.url_z ?? undefined),
+      flickrThumbUrl: photo.url_s ?? undefined,
+    };
+  });
+}
+
 async function libraryAlbumTitlesFor(rows: HomePageFavoriteRow[]): Promise<Map<string, string>> {
   if (!rows.some((row) => row.libraryPhotoId)) return new Map();
   return new Map((await photoLibrary.fetchLibraryAlbums()).map((a) => [a.slug, a.title]));
@@ -1140,7 +1179,7 @@ export async function fetchHomeFavoritePhotos(): Promise<HomeFavoritePhoto[]> {
       return [];
     }
 
-    const rows = doc.favoritePhotos ?? [];
+    const rows = await withCurrentFlickrSecrets(doc.favoritePhotos ?? []);
     const total = Math.min(rows.length, MAX_HOME_FAVORITES);
     const out: HomeFavoritePhoto[] = [];
 
@@ -1294,7 +1333,7 @@ export async function fetchHomeSpotlightSlides(): Promise<HomeSpotlightSlide[]> 
       return [];
     }
 
-    const rows = doc.spotlightSlides ?? [];
+    const rows = await withCurrentFlickrSecrets(doc.spotlightSlides ?? []);
     const out: HomeSpotlightSlide[] = [];
 
     const { externalPhotoSrcSet, externalPhotoBlurPlaceholder } = await import("./image.server");
@@ -1427,7 +1466,7 @@ export async function fetchHomeSelectedWork(): Promise<HomeSelectedWorkPhoto[]> 
       return [];
     }
 
-    const rows = doc.selectedWork ?? [];
+    const rows = await withCurrentFlickrSecrets(doc.selectedWork ?? []);
     const out: HomeSelectedWorkPhoto[] = [];
 
     const { externalPhotoSrcSet, externalPhotoBlurPlaceholder } = await import("./image.server");
@@ -1547,7 +1586,7 @@ async function fetchSingleHeroPhoto(
 
   try {
     const doc = await client.fetch<{ heroImage?: HomePageFavoriteRow[] } | null>(query, params ?? {});
-    const row = doc?.heroImage?.[0];
+    const [row] = await withCurrentFlickrSecrets(doc?.heroImage?.slice(0, 1) ?? []);
     if (!row) return null;
 
     const { externalPhotoSrcSet, externalPhotoBlurPlaceholder, COVER_WIDTHS_HOME_HERO } = await import(

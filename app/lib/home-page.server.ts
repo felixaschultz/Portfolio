@@ -1,4 +1,5 @@
 import type { GalleryListItem, ResponsiveCoverImage } from "./galleries";
+import { fetchFeaturedGalleriesForList, fetchHomeHeroPhoto } from "./sanity.server";
 
 /** Lead featured gallery on the home page (first image, 16:9 hero). */
 export function resolveHomePhotoCover(
@@ -13,4 +14,12 @@ export function resolveHomePhotoCover(
     blurSrc: leadGallery.coverBlurUrl,
     sizes: "100vw",
   };
+}
+
+/**
+ * The hero visitors actually see: the photo picked in Studio, or — when that isn't visible to
+ * them (e.g. from a private album outside preview) — the lead featured gallery's cover.
+ */
+export async function fetchHomeHeroCover(): Promise<ResponsiveCoverImage | null> {
+  return (await fetchHomeHeroPhoto()) ?? resolveHomePhotoCover(await fetchFeaturedGalleriesForList());
 }

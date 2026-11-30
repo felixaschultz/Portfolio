@@ -8,11 +8,9 @@ import { HomeSelectedWork } from "../components/HomeSelectedWork";
 import { HomeSpotlightSlider } from "../components/HomeSpotlightSlider";
 import { Recommendations } from "../components/Recommendations";
 import { categoryOptionsFromRefs, photographyCategoryPath } from "../lib/gallery-categories";
-import { resolveHomePhotoCover } from "../lib/home-page.server";
+import { fetchHomeHeroCover } from "../lib/home-page.server";
 import {
-  fetchFeaturedGalleriesForList,
   fetchHomeFavoritePhotos,
-  fetchHomeHeroPhoto,
   fetchHomeSelectedWork,
   fetchHomeSpotlightSlides,
   fetchPublishedGalleryCategories,
@@ -22,22 +20,20 @@ import { buildOgImageUrl, buildPageMeta, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from 
 import { seoCopy } from "../lib/seo-copy";
 
 export async function loader() {
-  const [featuredGalleries, favoritePhotos, spotlightSlides, selectedWork, categories, heroPhoto] =
-    await Promise.all([
-      fetchFeaturedGalleriesForList(),
-      fetchHomeFavoritePhotos(),
-      fetchHomeSpotlightSlides(),
-      fetchHomeSelectedWork(),
-      fetchPublishedGalleryCategories(),
-      fetchHomeHeroPhoto(),
-    ]);
+  const [favoritePhotos, spotlightSlides, selectedWork, categories, photoCover] = await Promise.all([
+    fetchHomeFavoritePhotos(),
+    fetchHomeSpotlightSlides(),
+    fetchHomeSelectedWork(),
+    fetchPublishedGalleryCategories(),
+    fetchHomeHeroCover(),
+  ]);
 
   return {
     favoritePhotos,
     spotlightSlides,
     selectedWork,
     categories,
-    photoCover: heroPhoto ?? resolveHomePhotoCover(featuredGalleries),
+    photoCover,
   };
 }
 

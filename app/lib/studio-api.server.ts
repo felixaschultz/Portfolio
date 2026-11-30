@@ -19,8 +19,12 @@ export function studioJson(body: unknown, status = 200): Response {
   });
 }
 
-/** Returns an error response when the request isn't from a signed-in Studio session, else null. */
+/**
+ * Returns an error response when the request isn't from a signed-in Studio session, else null.
+ * CORS preflights (OPTIONS, never authenticated) reach the loader, so they're answered here.
+ */
 export async function requireStudio(request: Request): Promise<Response | null> {
+  if (request.method === "OPTIONS") return studioPreflight();
   if (await verifyStudioRequest(request)) return null;
   return studioJson({ error: "Unauthorized" }, 401);
 }

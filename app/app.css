@@ -218,11 +218,6 @@ html.has-ambient .recommendations {
   flex-shrink: 0;
   width: auto;
   height: 1.5rem;
-  transition: transform 0.4s ease;
-}
-
-.site-logo:hover .site-logo__planet {
-  transform: rotate(-8deg);
 }
 
 @media (min-width: 640px) {

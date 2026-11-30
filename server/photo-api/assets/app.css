@@ -155,7 +155,8 @@ label.check input { accent-color: var(--accent); }
 .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); }
 .upload-queue { display: grid; gap: 0.5rem; }
 .upload-queue:not(:empty) { margin-top: 1rem; }
-.upload-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; font-size: 0.85rem; }
+.upload-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem 1rem; font-size: 0.85rem; }
+.upload-item .retry { color: var(--accent); }
 .upload-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-item .status { color: var(--muted); }
 .upload-item.is-error .status { color: var(--danger); }
@@ -163,6 +164,8 @@ label.check input { accent-color: var(--accent); }
 .progress { grid-column: 1 / -1; height: 3px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
 .upload-item.is-error .progress span { background: var(--danger); }
+.retry-all { margin-top: 0.75rem; }
+.retry-all[hidden] { display: none; }
 
 /* ── Photos ─────────────────────────────────────────────────────────────── */
 

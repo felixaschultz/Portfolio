@@ -22,7 +22,7 @@
     } catch {
       /* non-JSON error page */
     }
-    if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+    if (!res.ok) throw Object.assign(new Error(json.error || `Request failed (${res.status})`), { status: res.status });
     return json;
   }
 
@@ -292,7 +292,8 @@
   function queueItem(file) {
     const li = document.createElement("li");
     li.className = "upload-item";
-    li.innerHTML = '<span class="name"></span><span class="status">Waiting</span><span class="progress"><span></span></span>';
+    li.innerHTML =
+      '<span class="name"></span><span class="status">Waiting</span><button type="button" class="link-button retry" hidden>Retry</button><span class="progress"><span></span></span>';
     li.querySelector(".name").textContent = `${file.name} · ${formatBytes(file.size)}`;
     queueEl.append(li);
     return {
@@ -305,35 +306,96 @@
         li.querySelector(".status").textContent = "Done";
         setTimeout(() => li.remove(), 2500);
       },
-      fail: (message) => {
+      fail: (message, onRetry) => {
         li.classList.add("is-error");
         li.querySelector(".status").textContent = message;
+        if (!onRetry) return;
+        const button = li.querySelector(".retry");
+        button.hidden = false;
+        button.onclick = () => {
+          button.hidden = true;
+          li.classList.remove("is-error");
+          li.querySelector(".status").textContent = "Waiting";
+          updateRetryAll();
+          onRetry();
+        };
+        updateRetryAll();
       },
     };
   }
 
-  async function uploadFile(file, item) {
-    const { uploadId, chunkSize } = await action("upload-start", { albumId, name: file.name, size: file.size });
-    for (let offset = 0; offset < file.size; offset += chunkSize) {
-      const chunk = file.slice(offset, offset + chunkSize);
-      await action("upload-chunk", {}, { query: { uploadId, offset }, body: chunk });
-      item.setProgress(Math.min(1, (offset + chunk.size) / file.size) * 0.95, `${Math.round(((offset + chunk.size) / file.size) * 100)}%`);
+  // A failed entry keeps its uploadId and confirmed offset, so a retry resumes where it stopped.
+  async function uploadFile(entry) {
+    const { file, item } = entry;
+    if (entry.uploadId) {
+      try {
+        await sendChunks(entry);
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        entry.uploadId = null; // The server dropped the partial upload (stale) — start over.
+      }
+    }
+    if (!entry.uploadId) {
+      Object.assign(entry, await action("upload-start", { albumId, name: file.name, size: file.size }), { offset: 0 });
+      await sendChunks(entry);
     }
     item.setProgress(0.97, "Processing…");
+    const { uploadId } = entry;
+    entry.uploadId = null; // Finishing consumes the upload server-side, even when it fails.
     const result = await action("upload-finish", { uploadId });
     document.getElementById("grid-empty")?.remove();
-    grid.insertAdjacentHTML("beforeend", result.html);
-    grid.lastElementChild?.classList.add("is-new");
+    const template = document.createElement("template");
+    template.innerHTML = result.html.trim();
+    const card = template.content.firstElementChild;
+    card.classList.add("is-new");
+    grid.insertBefore(card, [...grid.children].find((other) => comparePhotos(card, other) < 0) ?? null);
     item.setProgress(1, "Done");
+  }
+
+  // Same order as album_photos(): by capture date, undated last, then by filename.
+  function comparePhotos(a, b) {
+    const [ta, tb] = [a.dataset.taken, b.dataset.taken];
+    if (!ta !== !tb) return ta ? -1 : 1;
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.dataset.name < b.dataset.name ? -1 : a.dataset.name > b.dataset.name ? 1 : 0;
+  }
+
+  async function sendChunks(entry) {
+    const { file, item, uploadId, chunkSize } = entry;
+    while (entry.offset < file.size) {
+      const chunk = file.slice(entry.offset, entry.offset + chunkSize);
+      const { received } = await action("upload-chunk", {}, { query: { uploadId, offset: entry.offset }, body: chunk });
+      if (received <= entry.offset) throw new Error("Server didn't accept the chunk");
+      entry.offset = received;
+      item.setProgress((received / file.size) * 0.95, `${Math.round((received / file.size) * 100)}%`);
+    }
+  }
+
+  const retryAll = document.createElement("button");
+  retryAll.type = "button";
+  retryAll.className = "button button--small retry-all";
+  retryAll.hidden = true;
+  retryAll.addEventListener("click", () => queueEl.querySelectorAll(".retry:not([hidden])").forEach((b) => b.click()));
+  queueEl.after(retryAll);
+
+  function updateRetryAll() {
+    const count = queueEl.querySelectorAll(".retry:not([hidden])").length;
+    retryAll.hidden = count < 2;
+    retryAll.textContent = `Retry ${count} failed uploads`;
   }
 
   function pump() {
     while (active < UPLOAD_CONCURRENCY && queue.length) {
-      const { file, item } = queue.shift();
+      const entry = queue.shift();
       active++;
-      uploadFile(file, item)
-        .then(() => item.done())
-        .catch((err) => item.fail(err.message))
+      uploadFile(entry)
+        .then(() => entry.item.done())
+        .catch((err) =>
+          entry.item.fail(err.message, () => {
+            queue.push(entry);
+            pump();
+          }),
+        )
         .finally(() => {
           active--;
           pump();
@@ -347,7 +409,7 @@
         queueItem(file).fail("Skipped — not JPEG, PNG or WebP");
         continue;
       }
-      queue.push({ file, item: queueItem(file) });
+      queue.push({ file, item: queueItem(file), uploadId: null, offset: 0 });
     }
     pump();
   }

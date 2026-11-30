@@ -489,14 +489,19 @@ function start_upload(array $album, string $name, int $size): string
     return $id;
 }
 
-/** Appends the raw request body at $offset (must equal bytes received so far — chunks are sequential). */
+/**
+ * Writes the raw request body at $offset. Chunks are sequential, but $offset may be behind the
+ * bytes received so far: a retried chunk overwrites whatever a failed attempt left past it.
+ */
 function append_upload_chunk(array $upload, int $offset): int
 {
-    if ($offset !== (int) $upload['received']) {
-        throw new InvalidArgumentException("Expected offset {$upload['received']}, got $offset.");
+    if ($offset < 0 || $offset > (int) $upload['received']) {
+        throw new InvalidArgumentException("Expected offset {$upload['received']} or less, got $offset.");
     }
     $in = fopen('php://input', 'rb');
-    $out = fopen(chunk_path($upload['id']), 'ab');
+    $out = fopen(chunk_path($upload['id']), 'cb');
+    ftruncate($out, $offset);
+    fseek($out, $offset);
     $written = stream_copy_to_stream($in, $out);
     fclose($in);
     fclose($out);

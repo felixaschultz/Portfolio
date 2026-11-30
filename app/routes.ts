@@ -14,6 +14,8 @@ export default [
   route("api/library/invite", "routes/api.library.invite.ts"),
   route("api/studio/flickr/albums", "routes/api.studio.flickr.albums.ts"),
   route("api/studio/flickr/albums/:albumId/photos", "routes/api.studio.flickr.albums.$albumId.photos.ts"),
+  route("api/studio/library/albums", "routes/api.studio.library.albums.ts"),
+  route("api/studio/library/albums/:slug/photos", "routes/api.studio.library.albums.$slug.photos.ts"),
   route("preview", "routes/preview.tsx"),
   route("preview/exit", "routes/preview.exit.tsx"),
   route("download/gallery/:token", "routes/download.gallery.$token.tsx"),

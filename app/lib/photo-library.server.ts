@@ -142,6 +142,23 @@ export async function fetchSharedLibraryAlbum(
   return data?.album ?? null;
 }
 
+// ── Studio pickers ────────────────────────────────────────────────────────────
+
+/** Every album incl. private ones — only for signed-in Studio sessions (see api.studio.library.*). */
+export async function fetchLibraryAlbumsForStudio(): Promise<LibraryAlbum[]> {
+  const key = sharedApiKey();
+  if (!key) return [];
+  const data = await apiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", key);
+  return (data?.albums ?? []).filter((a) => a.photoCount > 0);
+}
+
+export async function fetchLibraryAlbumPhotosForStudio(slug: string): Promise<LibraryPhoto[] | null> {
+  const key = sharedApiKey();
+  if (!key || !/^[a-z0-9-]+$/.test(slug)) return null;
+  const data = await apiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, key);
+  return data?.album?.photos ?? null;
+}
+
 // ── Matching galleries from other sources ────────────────────────────────────
 
 /** Same rules as the library's slugify(), so "Faroe Islands 2024" and its slug compare equal. */

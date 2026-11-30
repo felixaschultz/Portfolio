@@ -450,7 +450,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
     let cancelled = false;
     setLibraryAlbumsLoading(true);
     setLibraryAlbumsError(null);
-    fetchLibraryAlbums()
+    fetchLibraryAlbums(client)
       .then((albums) => {
         if (!cancelled) setLibraryAlbums(albums);
       })
@@ -461,7 +461,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
         if (!cancelled) setLibraryAlbumsLoading(false);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     if (!activeLibrarySlug) {
@@ -469,12 +469,12 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
       setLibraryPhotosError(null);
       return;
     }
-    const slug = activeLibrarySlug;
+    const album = libraryAlbums.find((a) => a.slug === activeLibrarySlug) ?? { slug: activeLibrarySlug, visibility: "public" as const };
     let cancelled = false;
     setLibraryPhotosLoading(true);
     setLibraryPhotosError(null);
     setLibraryPhotos([]);
-    fetchLibraryAlbumPhotos(slug)
+    fetchLibraryAlbumPhotos(album, client)
       .then((photos) => {
         if (!cancelled) setLibraryPhotos(photos);
       })
@@ -485,7 +485,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
         if (!cancelled) setLibraryPhotosLoading(false);
       });
     return () => { cancelled = true; };
-  }, [activeLibrarySlug]);
+  }, [activeLibrarySlug, libraryAlbums, client]);
 
   // ── Write helpers ──────────────────────────────────────────────────────────
   const writePicks = useCallback(
@@ -839,6 +839,12 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
       return <Text size={1} muted>No photos in this album.</Text>;
     }
     return (
+      <Stack space={3}>
+      {album.visibility === "private" ? (
+        <Card padding={3} radius={2} tone="caution">
+          <Text size={1}>Private album: photos picked here only show in site preview until the album is made public.</Text>
+        </Card>
+      ) : null}
       <Grid columns={[4, 5, 6]} gap={2}>
         {libraryPhotos.map((photo) => {
           const selected = selectedSet.has(`library:${photo.id}`);
@@ -890,6 +896,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
           );
         })}
       </Grid>
+      </Stack>
     );
   }
 
@@ -1236,7 +1243,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                       </Card>
                     ) : null}
 
-                    {/* Photo library (public albums) */}
+                    {/* Photo library (private albums too — their photos only show in site preview) */}
                     {libraryAlbumsLoading ? (
                       <Flex align="center" gap={2}>
                         <Spinner muted />
@@ -1271,6 +1278,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                                       <Text muted>{open ? <ChevronDownIcon /> : <ChevronRightIcon />}</Text>
                                       <Text size={1} weight="medium">{album.title}</Text>
                                       <Text size={0} muted style={{ marginLeft: "auto" }}>
+                                        {album.visibility === "private" ? "Private · " : ""}
                                         {album.photoCount} photos
                                       </Text>
                                     </Flex>

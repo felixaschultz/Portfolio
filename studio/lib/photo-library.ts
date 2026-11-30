@@ -1,7 +1,10 @@
+import type { SanityClient } from "sanity";
+import { fetchSiteStudioApi } from "./site-session";
+
 /**
  * Read-only access to the self-hosted photo library (photo-api.felix-schultz.dk) for pickers.
- * Only public albums are listed: their image URLs are permanent, while private albums use
- * expiring signed links that would break once saved on a page.
+ * Private albums come through the site (it holds the API key); their image links are stable
+ * secret links, and the site only shows photos picked from them in preview.
  */
 
 export type LibraryAlbum = {
@@ -35,14 +38,26 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function fetchLibraryAlbums(): Promise<LibraryAlbum[]> {
-  const { albums } = await getJson<{ albums: LibraryAlbum[] }>("/api/v1/albums");
-  return albums.filter((a) => a.visibility === "public" && a.photoCount > 0);
+/** Every album incl. private ones via the site, falling back to the public albums directly. */
+export async function fetchLibraryAlbums(client: SanityClient): Promise<LibraryAlbum[]> {
+  try {
+    const { albums } = await fetchSiteStudioApi<{ albums: LibraryAlbum[] }>(client, "/api/studio/library/albums");
+    return albums.filter((a) => a.photoCount > 0);
+  } catch (err) {
+    console.warn("[photo-library] Site API unavailable, loading public albums only:", err);
+    const { albums } = await getJson<{ albums: LibraryAlbum[] }>("/api/v1/albums");
+    return albums.filter((a) => a.visibility === "public" && a.photoCount > 0);
+  }
 }
 
-export async function fetchLibraryAlbumPhotos(slug: string): Promise<LibraryPhoto[]> {
-  const { album } = await getJson<{ album: { photos: LibraryPhoto[] } }>(`/api/v1/albums/${encodeURIComponent(slug)}`);
-  return album.photos;
+export async function fetchLibraryAlbumPhotos(album: Pick<LibraryAlbum, "slug" | "visibility">, client: SanityClient): Promise<LibraryPhoto[]> {
+  const slug = encodeURIComponent(album.slug);
+  if (album.visibility === "private") {
+    const { photos } = await fetchSiteStudioApi<{ photos: LibraryPhoto[] }>(client, `/api/studio/library/albums/${slug}/photos`);
+    return photos;
+  }
+  const { album: detail } = await getJson<{ album: { photos: LibraryPhoto[] } }>(`/api/v1/albums/${slug}`);
+  return detail.photos;
 }
 
 /** A small srcset entry for grid thumbnails (the 1024px `src` is too heavy for a picker grid). */

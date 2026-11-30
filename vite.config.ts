@@ -56,10 +56,15 @@ export default defineConfig(async () => {
         "Cache-Control": "no-store",
       },
     },
+    optimizeDeps: {
+      // Only reached on /account, so dev discovered it late and pre-bundled it in a separate
+      // pass from React — two React copies, "Cannot read properties of null (reading 'useState')".
+      include: ["@intastellar/signin-sdk-react"],
+    },
     ssr: {
       // Bundle react-router for Vercel — otherwise runtime resolves missing dist files.
-      // satori/@resvg/resvg-js (native binary) must stay external, not transformed by Vite.
-      external: ["sanitize-html", "satori", "@resvg/resvg-js"],
+      // satori/@resvg/resvg-js/sharp (native binaries) must stay external, not transformed by Vite.
+      external: ["sanitize-html", "satori", "@resvg/resvg-js", "sharp"],
       noExternal: ["react-router", "@react-router/node"],
     },
   };

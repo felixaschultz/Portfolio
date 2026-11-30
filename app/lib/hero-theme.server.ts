@@ -1,0 +1,133 @@
+import sharp from "sharp";
+import { fetchHomeHeroPhoto } from "./sanity.server";
+
+/**
+ * Tints the site's dark theme toward the home hero photo's dominant hue: an autumn photo
+ * gives amber accents on warm brown-blacks, a winter one icy blue on cool blacks. Neutral
+ * (grey, black-and-white) photos keep the default brass theme from app.css.
+ */
+
+export type HeroTheme = Record<`--color-${string}`, string>;
+
+const CACHE_MS = 10 * 60_000;
+const HUE_BUCKETS = 36;
+/** Below this weighted saturation the photo reads as neutral and the default theme stays. */
+const MIN_COLORFULNESS = 0.05;
+
+let cached: { at: number; theme: HeroTheme | null } | null = null;
+let inFlight: Promise<HeroTheme | null> | null = null;
+
+/** Theme for the current home hero, cached briefly so every page can use it. Never throws. */
+export async function getHeroTheme(): Promise<HeroTheme | null> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.theme;
+  inFlight ??= resolveHeroTheme()
+    .catch((err) => {
+      console.error("[hero-theme]", err);
+      return cached?.theme ?? null;
+    })
+    .then((theme) => {
+      cached = { at: Date.now(), theme };
+      inFlight = null;
+      return theme;
+    });
+  return inFlight;
+}
+
+async function resolveHeroTheme(): Promise<HeroTheme | null> {
+  const hero = await fetchHomeHeroPhoto();
+  // The small blur placeholder is plenty for a colour read and much cheaper to fetch.
+  const url = hero?.blurSrc && /^https?:\/\//.test(hero.blurSrc) ? hero.blurSrc : hero?.src;
+  if (!url) return null;
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`hero image HTTP ${res.status}`);
+  const { data } = await sharp(Buffer.from(await res.arrayBuffer()))
+    .resize(48, 48, { fit: "inside" })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const mood = dominantHue(data);
+  return mood ? themeFor(mood.hue, mood.saturation) : null;
+}
+
+/** Hue (0–360) and saturation (0–1) of the strongest colour, weighted toward vivid mid-tones. */
+function dominantHue(rgb: Buffer): { hue: number; saturation: number } | null {
+  const weight = new Array<number>(HUE_BUCKETS).fill(0);
+  const sinSum = new Array<number>(HUE_BUCKETS).fill(0);
+  const cosSum = new Array<number>(HUE_BUCKETS).fill(0);
+  const satSum = new Array<number>(HUE_BUCKETS).fill(0);
+  let totalWeight = 0;
+  let pixels = 0;
+
+  for (let i = 0; i + 2 < rgb.length; i += 3) {
+    const [h, s, l] = rgbToHsl(rgb[i], rgb[i + 1], rgb[i + 2]);
+    pixels++;
+    // Near-black and near-white pixels say little about the mood.
+    const w = s * (1 - Math.abs(2 * l - 1));
+    if (w <= 0) continue;
+    const bucket = Math.floor((h / 360) * HUE_BUCKETS) % HUE_BUCKETS;
+    const rad = (h * Math.PI) / 180;
+    weight[bucket] += w;
+    sinSum[bucket] += Math.sin(rad) * w;
+    cosSum[bucket] += Math.cos(rad) * w;
+    satSum[bucket] += s * w;
+    totalWeight += w;
+  }
+  if (!pixels || totalWeight / pixels < MIN_COLORFULNESS) return null;
+
+  // Strongest bucket together with its neighbours, so a hue split across a boundary still wins.
+  let best = 0;
+  let bestScore = -1;
+  for (let b = 0; b < HUE_BUCKETS; b++) {
+    const score = [b - 1, b, b + 1].reduce((sum, n) => sum + weight[(n + HUE_BUCKETS) % HUE_BUCKETS], 0);
+    if (score > bestScore) [best, bestScore] = [b, score];
+  }
+  let sin = 0;
+  let cos = 0;
+  let sat = 0;
+  for (const n of [best - 1, best, best + 1]) {
+    const b = (n + HUE_BUCKETS) % HUE_BUCKETS;
+    sin += sinSum[b];
+    cos += cosSum[b];
+    sat += satSum[b];
+  }
+  const hue = ((Math.atan2(sin, cos) * 180) / Math.PI + 360) % 360;
+  return { hue: Math.round(hue), saturation: sat / bestScore };
+}
+
+function themeFor(hue: number, saturation: number): HeroTheme {
+  const accentSat = clamp(saturation, 0.35, 0.62);
+  // Keep the blacks barely tinted: the photos should stay the most colourful thing on screen.
+  const tint = clamp(saturation * 0.35, 0.06, 0.18);
+  const hsl = (s: number, l: number) => `hsl(${hue} ${Math.round(s * 100)}% ${l}%)`;
+  return {
+    "--color-bg": hsl(tint, 4.5),
+    "--color-surface": hsl(tint, 7.5),
+    "--color-surface-elevated": hsl(tint, 10.5),
+    "--color-border": hsl(tint * 0.8, 16),
+    "--color-text": hsl(0.2, 94),
+    "--color-muted": hsl(0.1, 58),
+    "--color-accent": hsl(accentSat, 63),
+    "--color-accent-soft": `hsl(${hue} ${Math.round(accentSat * 100)}% 63% / 0.12)`,
+  };
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h: number;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}

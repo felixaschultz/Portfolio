@@ -22,7 +22,6 @@ export function SiteFooter() {
 
         <nav className="site-footer__nav" aria-label="Footer">
           <Link to={`${base}/photography`}>{t("nav.photography")}</Link>
-          <Link to={`${base}/projects`}>{t("nav.projects")}</Link>
           <Link to={`${base}/about`}>{t("nav.about")}</Link>
           <Link to={`${base}/contact`}>{t("nav.contact")}</Link>
           <Link to={`${base}/account`}>{t("nav.account")}</Link>

@@ -68,12 +68,6 @@ export function SiteHeader({ onSearchClick }: SiteHeaderProps) {
             {t("nav.photography")}
           </NavLink>
           <NavLink
-            to={`${base}/projects`}
-            className={({ isActive }) => `nav-link ${isActive ? "nav-link-active" : ""}`}
-          >
-            {t("nav.projects")}
-          </NavLink>
-          <NavLink
             to={`${base}/about`}
             className={({ isActive }) => `nav-link ${isActive ? "nav-link-active" : ""}`}
           >
@@ -173,15 +167,6 @@ export function SiteHeader({ onSearchClick }: SiteHeaderProps) {
                 onClick={() => setMenuOpen(false)}
               >
                 {t("nav.photography")}
-              </NavLink>
-              <NavLink
-                to={`${base}/projects`}
-                className={({ isActive }) =>
-                  `nav-link-mobile ${isActive ? "nav-link-active" : ""}`
-                }
-                onClick={() => setMenuOpen(false)}
-              >
-                {t("nav.projects")}
               </NavLink>
               <NavLink
                 to={`${base}/about`}

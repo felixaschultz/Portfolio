@@ -22,7 +22,8 @@
     "reset:admin-password": "tsx scripts/reset-admin-password.ts",
     "flickr:oauth": "tsx scripts/flickr-oauth.ts",
     "migrate:library": "tsx scripts/migrate-sanity-to-library.ts",
-    "library:warm": "tsx scripts/warm-library.ts"
+    "library:warm": "tsx scripts/warm-library.ts",
+    "migrate:home-picks": "tsx scripts/migrate-home-picks-to-library.ts"
   },
   "dependencies": {
     "@intastellar/signin-sdk-react": "^1.1.304",

@@ -255,6 +255,12 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
 
   // ── Sanity gallery state ────────────────────────────────────────────────────
   const [galleryList, setGalleryList] = useState<GalleryListItem[]>([]);
+  /** Picks whose image no longer loads (e.g. deleted from Flickr) — flagged so they can be replaced. */
+  const [brokenPicks, setBrokenPicks] = useState<ReadonlySet<string>>(new Set());
+  const markBroken = useCallback(
+    (key: string) => setBrokenPicks((prev) => (prev.has(key) ? prev : new Set(prev).add(key))),
+    [],
+  );
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -661,6 +667,11 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
   }
 
   function resolvePickLabel(pick: PickValue, index: number): string {
+    const label = resolvePickSourceLabel(pick, index);
+    return brokenPicks.has(pick._key) ? `${label} — image removed, replace it` : label;
+  }
+
+  function resolvePickSourceLabel(pick: PickValue, index: number): string {
     const prefix = `#${index + 1}`;
     if (pick.libraryPhotoId) {
       return `${prefix} · Library: ${pick.libraryAlbumTitle ?? pick.libraryAlbumSlug ?? "photo"}`;
@@ -687,7 +698,9 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
   const stackPreviewCards = useMemo((): HomeFavoriteStackPreviewCard[] => {
     return picks.map((pick, index) => {
       const framing = pickFraming(pick);
-      const imageUrl = pick.libraryPhotoId
+      const imageUrl = brokenPicks.has(pick._key)
+        ? null
+        : pick.libraryPhotoId
         ? (pick.libraryThumbUrl ?? pick.libraryPhotoUrl ?? null)
         : pick.flickrPhotoId
           ? flickrThumbFromPick(pick)
@@ -712,7 +725,7 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picks, pickGalleries, flickrAlbumList, client]);
+  }, [picks, pickGalleries, flickrAlbumList, brokenPicks, client]);
 
   // ── Render photo grids ─────────────────────────────────────────────────────
   function renderGalleryPhotoGrid(galleryId: string) {
@@ -1008,12 +1021,15 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                   <Card key={pick._key} padding={3} radius={2} border tone="transparent">
                     <Flex gap={3} align="flex-start">
                       <Box style={{ width: 72, flexShrink: 0 }}>
-                        {url ? (
+                        {brokenPicks.has(pick._key) ? (
+                          <MissingThumb aspectRatio="4/5" />
+                        ) : url ? (
                           <img
                             src={url}
                             alt=""
                             loading="lazy"
                             decoding="async"
+                            onError={() => markBroken(pick._key)}
                             style={{ width: "100%", aspectRatio: "4/5", objectFit: "cover", borderRadius: 4 }}
                           />
                         ) : (
@@ -1081,16 +1097,27 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                 return (
                   <Card key={pick._key} padding={3} radius={2} border tone="transparent">
                     <Flex gap={3} align="center">
-                      {url ? (
+                      {brokenPicks.has(pick._key) ? (
+                        <Box style={{ width: 96, flexShrink: 0 }}>
+                          <MissingThumb aspectRatio={thumbAspect} />
+                        </Box>
+                      ) : url ? (
                         <img
                           src={url}
                           alt=""
                           loading="lazy"
                           decoding="async"
+                          onError={() => markBroken(pick._key)}
                           style={{ width: 96, aspectRatio: thumbAspect, objectFit: "cover", borderRadius: 4, flexShrink: 0 }}
                         />
                       ) : null}
-                      <Text size={1} weight="medium" style={{ flex: 1 }}>{label}</Text>
+                      <Text
+                        size={1}
+                        weight="medium"
+                        style={{ flex: 1, color: brokenPicks.has(pick._key) ? "var(--card-critical-fg-color, #c4314b)" : undefined }}
+                      >
+                        {label}
+                      </Text>
                       <Flex gap={1}>
                         <Button
                           icon={ArrowUpIcon}
@@ -1133,7 +1160,8 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
                       ? "Hero crop (16:9)"
                       : "Card crops"}
               </Text>
-              {picks.map((pick, index) => {
+              {picks.filter((pick) => !brokenPicks.has(pick._key)).map((pick) => {
+                const index = picks.indexOf(pick);
                 const image = resolvePickImage(pick);
                 const imageUrl = pick.libraryPhotoId
                   ? pick.libraryPhotoUrl
@@ -1365,5 +1393,15 @@ export function HomeFavoritePhotosInput(props: ArrayInputProps) {
           )
         : null}
     </Stack>
+  );
+}
+
+function MissingThumb({ aspectRatio }: { aspectRatio: string }) {
+  return (
+    <Card tone="critical" radius={2} style={{ aspectRatio, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Text size={0} muted title="The image no longer exists at its source">
+        <ImagesIcon />
+      </Text>
+    </Card>
   );
 }

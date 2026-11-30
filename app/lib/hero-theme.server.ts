@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { isPreviewMode } from "./preview.server";
 import { fetchHomeHeroPhoto } from "./sanity.server";
 
 /**
@@ -14,23 +15,27 @@ const HUE_BUCKETS = 36;
 /** Below this weighted saturation the photo reads as neutral and the default theme stays. */
 const MIN_COLORFULNESS = 0.05;
 
-let cached: { at: number; theme: HeroTheme | null } | null = null;
-let inFlight: Promise<HeroTheme | null> | null = null;
+type CacheEntry = { at: number; theme: HeroTheme | null; inFlight: Promise<HeroTheme | null> | null };
+
+/** Preview can see a hero from a private album, so its theme must never be served to the public. */
+const cache = new Map<"preview" | "public", CacheEntry>();
 
 /** Theme for the current home hero, cached briefly so every page can use it. Never throws. */
 export async function getHeroTheme(): Promise<HeroTheme | null> {
-  if (cached && Date.now() - cached.at < CACHE_MS) return cached.theme;
-  inFlight ??= resolveHeroTheme()
+  const mode = isPreviewMode() ? "preview" : "public";
+  const entry = cache.get(mode) ?? { at: 0, theme: null, inFlight: null };
+  cache.set(mode, entry);
+  if (entry.at && Date.now() - entry.at < CACHE_MS) return entry.theme;
+  entry.inFlight ??= resolveHeroTheme()
     .catch((err) => {
       console.error("[hero-theme]", err);
-      return cached?.theme ?? null;
+      return entry.theme;
     })
     .then((theme) => {
-      cached = { at: Date.now(), theme };
-      inFlight = null;
+      Object.assign(entry, { at: Date.now(), theme, inFlight: null });
       return theme;
     });
-  return inFlight;
+  return entry.inFlight;
 }
 
 async function resolveHeroTheme(): Promise<HeroTheme | null> {
@@ -95,19 +100,20 @@ function dominantHue(rgb: Buffer): { hue: number; saturation: number } | null {
 }
 
 function themeFor(hue: number, saturation: number): HeroTheme {
-  const accentSat = clamp(saturation, 0.35, 0.62);
-  // Keep the blacks barely tinted: the photos should stay the most colourful thing on screen.
-  const tint = clamp(saturation * 0.35, 0.06, 0.18);
+  // Strong enough that the whole page takes on the photo's mood (autumn → olive-brown and gold,
+  // winter → blue-black and ice); muted photos are lifted to the same floor.
+  const accentSat = clamp(saturation * 1.5, 0.5, 0.65);
+  const tint = clamp(saturation * 0.7, 0.18, 0.3);
   const hsl = (s: number, l: number) => `hsl(${hue} ${Math.round(s * 100)}% ${l}%)`;
   return {
-    "--color-bg": hsl(tint, 4.5),
-    "--color-surface": hsl(tint, 7.5),
-    "--color-surface-elevated": hsl(tint, 10.5),
-    "--color-border": hsl(tint * 0.8, 16),
-    "--color-text": hsl(0.2, 94),
-    "--color-muted": hsl(0.1, 58),
-    "--color-accent": hsl(accentSat, 63),
-    "--color-accent-soft": `hsl(${hue} ${Math.round(accentSat * 100)}% 63% / 0.12)`,
+    "--color-bg": hsl(tint, 6),
+    "--color-surface": hsl(tint * 0.9, 8.5),
+    "--color-surface-elevated": hsl(tint * 0.85, 11.5),
+    "--color-border": hsl(tint * 0.7, 18),
+    "--color-text": hsl(0.3, 93),
+    "--color-muted": hsl(0.16, 60),
+    "--color-accent": hsl(accentSat, 61),
+    "--color-accent-soft": `hsl(${hue} ${Math.round(accentSat * 100)}% 61% / 0.12)`,
   };
 }
 

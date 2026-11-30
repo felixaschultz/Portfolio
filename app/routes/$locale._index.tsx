@@ -83,71 +83,80 @@ export default function HomePage() {
   return (
     <>
       <HomeHero base={base} photoCover={data.photoCover} />
-      {showFavorites ? (
-        <section className="home-favorites-section border-b border-[var(--color-border)] bg-[var(--color-surface)] py-16 sm:py-24">
-          <div className="home-favorites-section__inner mx-auto max-w-6xl px-4 sm:px-6">
-            <header className="home-favorites-section__header">
-              <h2 className="font-display text-2xl font-semibold sm:text-3xl">
-                {t("home.favorites.title")}
-              </h2>
-              <p className="mt-2 max-w-xl text-sm text-[var(--color-muted)] sm:text-base">
-                {t("home.favorites.lede")}
-              </p>
-            </header>
-            <div className="home-favorites-section__layout">
-              <HomeFavoriteStack photos={favoritePhotos} locale={lng} base={base} />
-            </div>
+      <div className="home-ambient">
+        {data.photoCover ? (
+          // The hero photo, blurred into a colour glow that fades out behind the sections below.
+          <div className="home-ambient__glow" aria-hidden>
+            <img src={data.photoCover.blurSrc || data.photoCover.src} alt="" decoding="async" />
           </div>
-        </section>
-      ) : null}
-
-      {showSpotlight ? (
-        <section className="home-spotlight-section" aria-label={t("home.spotlight.carousel")}>
-          <HomeSpotlightSlider slides={spotlightSlides} locale={lng} base={base} />
-        </section>
-      ) : null}
-
-      {selectedWork.length > 0 ? (
-        <section
-          className="border-b border-[var(--color-border)] bg-[var(--color-surface)] py-16 sm:py-24"
-          aria-label={t("home.selectedWork.title")}
-        >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <HomeSelectedWork photos={selectedWork} locale={lng} base={base} />
-          </div>
-        </section>
-      ) : null}
-
-      {categoryOptions.length > 0 ? (
-        <section className="border-b border-[var(--color-border)] bg-[var(--color-bg)] py-16 sm:py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-              <h2 className="font-display text-2xl font-semibold sm:text-3xl">
-                {t("home.categories.title")}
-              </h2>
-              <Link
-                to={`${base}/photography`}
-                className="text-sm text-[var(--color-accent)] hover:underline"
-              >
-                {t("photography.showMore")} →
-              </Link>
-            </div>
-            <nav className="mt-8" aria-label={t("home.categories.title")}>
-              <div className="gallery-overview__filter-chips">
-                {categoryOptions.map((category) => (
-                  <Link
-                    key={category.slug}
-                    to={photographyCategoryPath(lng, category.slug)}
-                    className="gallery-overview__filter-chip"
-                  >
-                    {category.label}
-                  </Link>
-                ))}
+        ) : null}
+        {showFavorites ? (
+          <section className="home-favorites-section border-b border-[var(--color-border)] bg-[var(--color-surface)] py-16 sm:py-24">
+            <div className="home-favorites-section__inner mx-auto max-w-6xl px-4 sm:px-6">
+              <header className="home-favorites-section__header">
+                <h2 className="font-display text-2xl font-semibold sm:text-3xl">
+                  {t("home.favorites.title")}
+                </h2>
+                <p className="mt-2 max-w-xl text-sm text-[var(--color-muted)] sm:text-base">
+                  {t("home.favorites.lede")}
+                </p>
+              </header>
+              <div className="home-favorites-section__layout">
+                <HomeFavoriteStack photos={favoritePhotos} locale={lng} base={base} />
               </div>
-            </nav>
-          </div>
-        </section>
-      ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {showSpotlight ? (
+          <section className="home-spotlight-section" aria-label={t("home.spotlight.carousel")}>
+            <HomeSpotlightSlider slides={spotlightSlides} locale={lng} base={base} />
+          </section>
+        ) : null}
+
+        {selectedWork.length > 0 ? (
+          <section
+            className="border-b border-[var(--color-border)] bg-[var(--color-surface)] py-16 sm:py-24"
+            aria-label={t("home.selectedWork.title")}
+          >
+            <div className="mx-auto max-w-6xl px-4 sm:px-6">
+              <HomeSelectedWork photos={selectedWork} locale={lng} base={base} />
+            </div>
+          </section>
+        ) : null}
+
+        {categoryOptions.length > 0 ? (
+          <section className="border-b border-[var(--color-border)] bg-[var(--color-bg)] py-16 sm:py-20">
+            <div className="mx-auto max-w-6xl px-4 sm:px-6">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+                <h2 className="font-display text-2xl font-semibold sm:text-3xl">
+                  {t("home.categories.title")}
+                </h2>
+                <Link
+                  to={`${base}/photography`}
+                  className="text-sm text-[var(--color-accent)] hover:underline"
+                >
+                  {t("photography.showMore")} →
+                </Link>
+              </div>
+              <nav className="mt-8" aria-label={t("home.categories.title")}>
+                <div className="gallery-overview__filter-chips">
+                  {categoryOptions.map((category) => (
+                    <Link
+                      key={category.slug}
+                      to={photographyCategoryPath(lng, category.slug)}
+                      className="gallery-overview__filter-chip"
+                    >
+                      {category.label}
+                    </Link>
+                  ))}
+                </div>
+              </nav>
+            </div>
+          </section>
+        ) : null}
+
+      </div>
 
       <HomeDevBand base={base} />
 

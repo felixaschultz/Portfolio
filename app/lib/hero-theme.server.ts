@@ -3,11 +3,11 @@ import { fetchHomeHeroCover } from "./home-page.server";
 import { isPreviewMode } from "./preview.server";
 
 /**
- * The site's mood follows the home hero photo each visitor sees: a blurred copy glows behind every page, and the
- * dark theme is tinted toward its dominant hue (an autumn photo gives amber accents on warm
- * brown-blacks, a winter one icy blue on cool blacks). Neutral (grey, black-and-white) photos
- * keep the default brass theme from app.css, but still glow.
- * In preview that can be a photo from a private album, so preview and public are cached apart.
+ * Each page's mood follows its hero photo (home, gallery overview, categories, albums, contact,
+ * account); pages without one use the home hero's. A 16 px blurred colour wash of the photo glows
+ * behind the page, and the dark theme is tinted toward its dominant hue (an autumn photo gives
+ * amber accents on warm brown-blacks, a winter one icy blue on cool blacks). Neutral (grey,
+ * black-and-white) photos keep the default brass theme from app.css, but still glow.
  */
 
 export type HeroTheme = Record<`--color-${string}`, string>;
@@ -18,42 +18,55 @@ export type HeroMood = {
   glow: string | null;
 };
 
-const NO_MOOD: HeroMood = { theme: null, glow: null };
-const CACHE_MS = 10 * 60_000;
+/** Any page hero: the tiny blur placeholder is plenty for a colour read and much cheaper to fetch. */
+export type MoodImage = { src?: string | null; blurSrc?: string | null };
+
+const HOME_CACHE_MS = 10 * 60_000;
+/** A URL always shows the same picture, so its mood can be kept much longer. */
+const IMAGE_CACHE_MS = 6 * 60 * 60_000;
+const IMAGE_CACHE_MAX = 300;
 const HUE_BUCKETS = 36;
 /** Below this weighted saturation the photo reads as neutral and the default theme stays. */
 const MIN_COLORFULNESS = 0.05;
 
-type CacheEntry = { at: number; mood: HeroMood; inFlight: Promise<HeroMood> | null };
+const imageCache = new Map<string, { at: number; mood: Promise<HeroMood | null> }>();
 
-const cache = new Map<"preview" | "public", CacheEntry>();
-
-/** Mood of the home hero this visitor sees, cached briefly so every page can use it. Never throws. */
-export async function getHeroMood(): Promise<HeroMood> {
-  const mode = isPreviewMode() ? "preview" : "public";
-  const entry = cache.get(mode) ?? { at: 0, mood: NO_MOOD, inFlight: null };
-  cache.set(mode, entry);
-  if (entry.at && Date.now() - entry.at < CACHE_MS) return entry.mood;
-  entry.inFlight ??= resolveHeroMood()
-    .catch((err) => {
-      console.error("[hero-theme]", err);
-      return entry.mood;
-    })
-    .then((mood) => {
-      Object.assign(entry, { at: Date.now(), mood, inFlight: null });
-      return mood;
-    });
-  return entry.inFlight;
+/** Mood of a page's hero image, cached per image. Null when there's no image or it can't be read. */
+export function moodForImage(image: MoodImage | null | undefined): Promise<HeroMood | null> {
+  const url = image?.blurSrc || image?.src;
+  if (!url) return Promise.resolve(null);
+  const cached = imageCache.get(url);
+  if (cached && Date.now() - cached.at < IMAGE_CACHE_MS) return cached.mood;
+  const mood = readMood(url).catch((err) => {
+    console.error("[hero-theme]", url.slice(0, 120), err);
+    imageCache.delete(url);
+    return null;
+  });
+  imageCache.set(url, { at: Date.now(), mood });
+  if (imageCache.size > IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value!);
+  return mood;
 }
 
-async function resolveHeroMood(): Promise<HeroMood> {
-  const hero = await fetchHomeHeroCover();
-  // The small blur placeholder is plenty for a colour read and much cheaper to fetch.
-  const url = hero?.blurSrc && /^https?:\/\//.test(hero.blurSrc) ? hero.blurSrc : hero?.src;
-  if (!url) return NO_MOOD;
-  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error(`hero image HTTP ${res.status}`);
-  const image = sharp(Buffer.from(await res.arrayBuffer()));
+/** Preview can show a home hero from a private album, so preview and public resolve it apart. */
+const homeCache = new Map<"preview" | "public", { at: number; mood: Promise<HeroMood | null> }>();
+
+/** Mood of the home hero this visitor sees — the fallback for pages without their own hero. */
+export function getHomeHeroMood(): Promise<HeroMood | null> {
+  const mode = isPreviewMode() ? "preview" : "public";
+  const cached = homeCache.get(mode);
+  if (cached && Date.now() - cached.at < HOME_CACHE_MS) return cached.mood;
+  const mood = fetchHomeHeroCover()
+    .then(moodForImage)
+    .catch((err) => {
+      console.error("[hero-theme] home hero", err);
+      return null;
+    });
+  homeCache.set(mode, { at: Date.now(), mood });
+  return mood;
+}
+
+async function readMood(url: string): Promise<HeroMood> {
+  const image = sharp(await imageBytes(url));
   const [{ data }, glow] = await Promise.all([
     image.clone().resize(48, 48, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
     image.clone().resize(16, 16, { fit: "inside" }).blur(3).webp({ quality: 50 }).toBuffer(),
@@ -63,6 +76,15 @@ async function resolveHeroMood(): Promise<HeroMood> {
     theme: mood ? themeFor(mood.hue, mood.saturation) : null,
     glow: `data:image/webp;base64,${glow.toString("base64")}`,
   };
+}
+
+/** Sanity's blur placeholders are inline data URIs; everything else is fetched. */
+async function imageBytes(url: string): Promise<Buffer> {
+  const inline = /^data:image\/[\w+.-]+;base64,(.+)$/.exec(url);
+  if (inline) return Buffer.from(inline[1], "base64");
+  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
 }
 
 /** Hue (0–360) and saturation (0–1) of the strongest colour, weighted toward vivid mid-tones. */

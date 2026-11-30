@@ -6,6 +6,7 @@ import { buildPhotographyListJsonLd } from "../lib/gallery-seo";
 import { defaultLocale, isValidLocale, type Locale } from "../lib/i18n";
 import { buildPageMeta } from "../lib/seo";
 import { seoCopy } from "../lib/seo-copy";
+import { moodForImage } from "../lib/hero-theme.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const locale = isValidLocale(params.locale ?? "") ? (params.locale as Locale) : defaultLocale;
@@ -19,9 +20,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     fetchGalleriesForList(),
     fetchPublishedGalleryCategories(),
   ]);
+  const lead = galleries[0];
   return {
     galleries,
     publishedCategories,
+    heroMood: await moodForImage(lead ? { src: lead.coverUrl, blurSrc: lead.coverBlurUrl } : null),
     currentYear: new Date().getUTCFullYear(),
     /** @deprecated Stale bundles may still read this */
     photos: galleries,

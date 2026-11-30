@@ -1,4 +1,4 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, useParams, useRouteLoaderData } from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useMatches, useParams, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/root";
 import {
   GoogleTagManagerHead,
@@ -9,7 +9,7 @@ import { PreviewBanner } from "./components/PreviewBanner";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { defaultLocale, isValidLocale } from "./lib/i18n";
 import { getGtmId } from "./lib/gtm";
-import { getHeroMood } from "./lib/hero-theme.server";
+import { getHomeHeroMood, type HeroMood } from "./lib/hero-theme.server";
 import { isPreviewMode, isPreviewRequest, runWithPreview } from "./lib/preview.server";
 import "./app.css";
 
@@ -28,7 +28,7 @@ const previewMiddleware: Route.MiddlewareFunction = async ({ request }, next) =>
 export const middleware: Route.MiddlewareFunction[] = [previewMiddleware];
 
 export async function loader() {
-  return { preview: isPreviewMode(), heroMood: await getHeroMood() };
+  return { preview: isPreviewMode(), heroMood: await getHomeHeroMood() };
 }
 
 export const links: Route.LinksFunction = () => [
@@ -50,14 +50,21 @@ export const links: Route.LinksFunction = () => [
 export function Layout({ children }: { children: React.ReactNode }) {
   const gtmId = getGtmId();
   const rootData = useRouteLoaderData<typeof loader>("root");
+  // The deepest page with a hero of its own sets the mood; others use the home hero's.
+  const matches = useMatches();
+  const heroMood =
+    matches
+      .map((match) => (match.data as { heroMood?: HeroMood | null } | undefined)?.heroMood)
+      .filter((mood): mood is HeroMood => Boolean(mood?.glow))
+      .at(-1) ?? null;
   const { locale } = useParams();
   const lang = isValidLocale(locale ?? "") ? locale : defaultLocale;
 
   return (
     <html
       lang={lang}
-      className={rootData?.heroMood.glow ? "has-ambient" : undefined}
-      style={(rootData?.heroMood.theme ?? undefined) as React.CSSProperties | undefined}
+      className={heroMood ? "has-ambient" : undefined}
+      style={(heroMood?.theme ?? undefined) as React.CSSProperties | undefined}
       suppressHydrationWarning
     >
       <head>
@@ -85,10 +92,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         {gtmId ? <GoogleTagManagerNoScript containerId={gtmId} /> : null}
-        {rootData?.heroMood.glow ? (
-          // The home hero, blurred, behind every page — the site takes on its colours.
+        {heroMood?.glow ? (
+          // The page's hero, blurred, behind the whole page — it takes on the photo's colours.
           <div className="site-ambient" aria-hidden>
-            <img src={rootData.heroMood.glow} alt="" />
+            <img src={heroMood.glow} alt="" />
           </div>
         ) : null}
         <div id="root-app">{children}</div>

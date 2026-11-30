@@ -3,8 +3,10 @@ import type { Route } from "./+types/$locale.photography.category.$category";
 import { PhotographyOverview } from "../components/PhotographyOverview";
 import {
   categoryOptionsFromRefs,
+  galleryHasCategory,
   resolveActiveCategorySlug,
 } from "../lib/gallery-categories";
+import { moodForImage } from "../lib/hero-theme.server";
 import {
   fetchCategoryHeroPhoto,
   fetchGalleriesForList,
@@ -38,6 +40,14 @@ export async function loader({ params }: Route.LoaderArgs) {
     categoryLabel,
     categoryDescription,
     heroPhoto,
+    // Same fallback as PhotographyOverview: the first gallery in this category.
+    heroMood: await moodForImage(
+      heroPhoto ??
+        (() => {
+          const lead = galleries.find((g) => galleryHasCategory(g, activeCategorySlug));
+          return lead ? { src: lead.coverUrl, blurSrc: lead.coverBlurUrl } : null;
+        })(),
+    ),
     locale,
     currentYear: new Date().getUTCFullYear(),
   };

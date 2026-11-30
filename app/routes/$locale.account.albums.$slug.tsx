@@ -9,6 +9,7 @@ import { AlbumPhoto } from "../components/GalleryView";
 import { getAccountUser } from "../lib/account.server";
 import type { GalleryImageItem } from "../lib/galleries";
 import { createI18n, defaultLocale, isValidLocale, type Locale } from "../lib/i18n";
+import { moodForImage, type HeroMood } from "../lib/hero-theme.server";
 import { fetchSharedLibraryAlbum } from "../lib/photo-library.server";
 import { buildPageMeta } from "../lib/seo";
 import { MAX_SYNC_ZIP_ENTRIES } from "../lib/zip-download.server";
@@ -22,6 +23,7 @@ function routeLocale(value: string | undefined): Locale {
 type SharedPhoto = GalleryImageItem & { originalUrl: string | null };
 
 type LoaderData = {
+  heroMood: HeroMood | null;
   slug: string;
   title: string;
   description: string | null;
@@ -50,6 +52,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         ? date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
         : null,
     downloads: album.downloads,
+    heroMood: await moodForImage(album.photos[0] ?? null),
     canDownloadAll: album.downloads && album.photos.length <= MAX_SYNC_ZIP_ENTRIES,
     images: album.photos.map((photo) => ({
       _key: `library-${photo.id}`,

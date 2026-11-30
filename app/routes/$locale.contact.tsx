@@ -5,6 +5,7 @@ import { ContactForm } from "../components/ContactForm";
 import { socialLinks } from "../components/SocialIcons";
 import { categoryOptionsFromRefs, photographyCategoryPath } from "../lib/gallery-categories";
 import { defaultLocale, isValidLocale, type Locale } from "../lib/i18n";
+import { moodForImage } from "../lib/hero-theme.server";
 import { buildPageMeta } from "../lib/seo";
 import { seoCopy } from "../lib/seo-copy";
 import { fetchContactHeroPhoto, fetchPublishedGalleryCategories } from "../lib/sanity.server";
@@ -15,7 +16,7 @@ export async function loader() {
     fetchContactHeroPhoto(),
     fetchPublishedGalleryCategories(),
   ]);
-  return { heroPhoto, categories, email: getDeliveryContactEmail() };
+  return { heroPhoto, categories, email: getDeliveryContactEmail(), heroMood: await moodForImage(heroPhoto) };
 }
 
 export function meta({ params }: Route.MetaArgs) {

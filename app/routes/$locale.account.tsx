@@ -21,6 +21,7 @@ import {
 } from "../lib/i18n";
 import { fetchSharedLibraryAlbums } from "../lib/photo-library.server";
 import { canPreviewAsAccount, previewClearCookieHeader } from "../lib/preview.server";
+import { moodForImage, type HeroMood } from "../lib/hero-theme.server";
 import {
   fetchContactHeroPhoto,
   fetchGalleryNavList,
@@ -61,6 +62,7 @@ type SignedOutData = {
   user: null;
   clientId: string | null;
   heroPhoto: ResponsiveCoverImage | null;
+  heroMood: HeroMood | null;
   invite: Invite | null;
 };
 
@@ -105,6 +107,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       user: null,
       clientId: intastellarClientId(),
       heroPhoto,
+      heroMood: await moodForImage(heroPhoto),
       invite,
     };
     return Response.json(data, { headers: PRIVATE_HEADERS });

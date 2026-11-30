@@ -8,6 +8,7 @@ import { buildGalleryAlbumMetaLine } from "../lib/gallery-meta";
 import { buildGalleryPageMeta } from "../lib/gallery-seo";
 import { buildPageMeta } from "../lib/seo";
 import { seoCopy } from "../lib/seo-copy";
+import { moodForImage } from "../lib/hero-theme.server";
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const locale = isValidLocale(params.locale ?? "") ? (params.locale as Locale) : defaultLocale;
@@ -37,7 +38,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const i18n = createI18n(locale);
   const metaLine = buildGalleryAlbumMetaLine(gallery, locale, i18n.t.bind(i18n));
 
+  // Same image GalleryView shows as the album hero.
+  const heroImage = gallery.images.find((img) => img._key === gallery.coverImageKey) ?? gallery.images[0];
   return {
+    heroMood: await moodForImage(heroImage ? { src: heroImage.imageUrl, blurSrc: heroImage.imageBlurUrl } : null),
     gallery,
     metaLine,
     nextGallery: index >= 0 ? toNav(navGalleries[index + 1]) : null,

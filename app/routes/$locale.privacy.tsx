@@ -20,12 +20,21 @@ export default function PrivacyPage({ params }: Route.ComponentProps) {
   const copy = legalCopy(locale, "privacy");
 
   return (
-    <LegalPage title={copy.title} updated={copy.updated} intro={copy.intro} sections={copy.sections}>
-      <section className="mt-10">
-        <h2 className="font-display text-xl font-semibold">{copy.cookieTableHeading}</h2>
-        <div className="mt-3" data-intastellar-cookies="" data-domain="felix-schultz.net" />
-        <script src="https://www.intastellarconsents.com/cookie-table.js" defer />
-      </section>
-    </LegalPage>
+    <LegalPage
+      title={copy.title}
+      updated={copy.updated}
+      intro={copy.intro}
+      sections={copy.sections}
+      sectionExtras={{
+        cookies: (
+          <>
+            <h3 className="mt-6 font-display text-lg font-semibold">{copy.cookieTableHeading}</h3>
+            <div className="mt-3" data-intastellar-cookies="" data-domain="felix-schultz.net" />
+            {/* async lets React 19 load it on client-side navigation too; it finds the table via MutationObserver. */}
+            <script src="https://www.intastellarconsents.com/cookie-table.js" async />
+          </>
+        ),
+      }}
+    />
   );
 }

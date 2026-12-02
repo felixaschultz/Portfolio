@@ -370,6 +370,7 @@
         ]
       },
       {
+        "id": "cookies",
         "heading": "Cookies",
         "paragraphs": ["Diese Website verwendet folgende Cookies:"],
         "list": [

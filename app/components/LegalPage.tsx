@@ -1,4 +1,6 @@
 export type LegalSection = {
+  /** Key for attaching extra content to this section via `sectionExtras`. */
+  id?: string;
   heading: string;
   paragraphs?: string[];
   list?: string[];
@@ -11,10 +13,12 @@ type LegalPageProps = {
   updated?: string;
   intro?: string[];
   sections: LegalSection[];
+  /** Extra content rendered at the end of the section with the matching `id`. */
+  sectionExtras?: Record<string, React.ReactNode>;
   children?: React.ReactNode;
 };
 
-export function LegalPage({ title, updated, intro, sections, children }: LegalPageProps) {
+export function LegalPage({ title, updated, intro, sections, sectionExtras, children }: LegalPageProps) {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-20">
       <header>
@@ -54,6 +58,7 @@ export function LegalPage({ title, updated, intro, sections, children }: LegalPa
               {p}
             </p>
           ))}
+          {section.id && sectionExtras?.[section.id]}
         </section>
       ))}
 

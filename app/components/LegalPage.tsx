@@ -1,3 +1,6 @@
+import { ContactText } from "./ProtectedContact";
+import type { ContactRefs } from "../lib/shield";
+
 export type LegalSection = {
   /** Key for attaching extra content to this section via `sectionExtras`. */
   id?: string;
@@ -15,10 +18,12 @@ type LegalPageProps = {
   sections: LegalSection[];
   /** Extra content rendered at the end of the section with the matching `id`. */
   sectionExtras?: Record<string, React.ReactNode>;
+  /** Protected addresses for the [[name]] placeholders in the copy (Intastellar Shield). */
+  contacts?: ContactRefs;
   children?: React.ReactNode;
 };
 
-export function LegalPage({ title, updated, intro, sections, sectionExtras, children }: LegalPageProps) {
+export function LegalPage({ title, updated, intro, sections, sectionExtras, contacts, children }: LegalPageProps) {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-20">
       <header>
@@ -30,7 +35,7 @@ export function LegalPage({ title, updated, intro, sections, sectionExtras, chil
         <div className="mt-6">
           {intro.map((p, i) => (
             <p key={i} className="mt-3 leading-relaxed text-[var(--color-muted)]">
-              {p}
+              <ContactText text={p} contacts={contacts} />
             </p>
           ))}
         </div>
@@ -41,21 +46,21 @@ export function LegalPage({ title, updated, intro, sections, sectionExtras, chil
           <h2 className="font-display text-xl font-semibold">{section.heading}</h2>
           {section.paragraphs?.map((p, j) => (
             <p key={j} className="mt-3 leading-relaxed text-[var(--color-muted)]">
-              {p}
+              <ContactText text={p} contacts={contacts} />
             </p>
           ))}
           {section.list && section.list.length > 0 && (
             <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[var(--color-muted)]">
               {section.list.map((item, k) => (
                 <li key={k} className="leading-relaxed">
-                  {item}
+                  <ContactText text={item} contacts={contacts} />
                 </li>
               ))}
             </ul>
           )}
           {section.trailing?.map((p, j) => (
             <p key={j} className="mt-3 leading-relaxed text-[var(--color-muted)]">
-              {p}
+              <ContactText text={p} contacts={contacts} />
             </p>
           ))}
           {section.id && sectionExtras?.[section.id]}

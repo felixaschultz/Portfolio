@@ -10,13 +10,17 @@ import { buildPageMeta } from "../lib/seo";
 import { seoCopy } from "../lib/seo-copy";
 import { fetchContactHeroPhoto, fetchPublishedGalleryCategories } from "../lib/sanity.server";
 import { getDeliveryContactEmail } from "../lib/shop.server";
+import { ContactLink } from "../components/ProtectedContact";
+import { protectContacts } from "../lib/shield.server";
 
 export async function loader() {
-  const [heroPhoto, categories] = await Promise.all([
+  const [heroPhoto, categories, contacts] = await Promise.all([
     fetchContactHeroPhoto(),
     fetchPublishedGalleryCategories(),
+    // Sealed by Intastellar Shield: the address itself never reaches the page.
+    protectContacts({ email: getDeliveryContactEmail() }),
   ]);
-  return { heroPhoto, categories, email: getDeliveryContactEmail(), heroMood: await moodForImage(heroPhoto) };
+  return { heroPhoto, categories, email: contacts.email ?? null, heroMood: await moodForImage(heroPhoto) };
 }
 
 export function meta({ params }: Route.MetaArgs) {
@@ -75,9 +79,12 @@ export default function ContactPage() {
             {email ? (
               <div className="contact-page__info-block">
                 <h2 className="contact-page__info-title">{t("contact.directTitle")}</h2>
-                <a href={`mailto:${email}`} className="contact-page__email-link">
-                  {t("contact.emailCta")}
-                </a>
+                <ContactLink
+                  contact={email}
+                  text={t("contact.emailCta")}
+                  keepText
+                  className="contact-page__email-link"
+                />
               </div>
             ) : null}
 

@@ -5,12 +5,14 @@ import {
   GoogleTagManagerNoScript,
   GoogleTagManagerRouteTracker,
 } from "./components/GoogleTagManager";
+import { IntaShieldScript } from "@intastellar/shield-react";
 import { PreviewBanner } from "./components/PreviewBanner";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { defaultLocale, isValidLocale } from "./lib/i18n";
 import { getGtmId } from "./lib/gtm";
 import { getHomeHeroMood, type HeroMood } from "./lib/hero-theme.server";
 import { isPreviewMode, isPreviewRequest, runWithPreview } from "./lib/preview.server";
+import { SHIELD_SITE_KEY } from "./lib/shield";
 import "./app.css";
 
 /** Scopes site preview mode to the request so data helpers can read drafts and private Flickr albums. */
@@ -100,6 +102,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         ) : null}
         <div id="root-app">{children}</div>
         {rootData?.preview ? <PreviewBanner /> : null}
+        {/* Intastellar Shield on every page: it reveals protected addresses and reports any left in the open. */}
+        <IntaShieldScript siteKey={SHIELD_SITE_KEY} />
         <ScrollRestoration />
         <Scripts />
       </body>

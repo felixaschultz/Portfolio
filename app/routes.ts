@@ -12,6 +12,7 @@ export default [
   route("api/search/:locale", "routes/api.search.$locale.ts"),
   route("api/gallery-taxonomy", "routes/api.gallery-taxonomy.ts"),
   route("api/library/invite", "routes/api.library.invite.ts"),
+  route("api/contact", "routes/api.contact.ts"),
   route("api/studio/flickr/albums", "routes/api.studio.flickr.albums.ts"),
   route("api/studio/flickr/albums/:albumId/photos", "routes/api.studio.flickr.albums.$albumId.photos.ts"),
   route("api/studio/library/albums", "routes/api.studio.library.albums.ts"),

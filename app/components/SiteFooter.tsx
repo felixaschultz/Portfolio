@@ -1,7 +1,9 @@
 import { Link, useParams } from "react-router";
+import { IntaShieldBadge } from "@intastellar/shield-react";
 import { useTranslation } from "react-i18next";
 import { type Locale } from "../lib/i18n";
 import { legalCopy } from "../lib/legal-copy";
+import { SHIELD_SITE_KEY } from "../lib/shield";
 import { Logo } from "./Logo";
 import { socialLinks } from "./SocialIcons";
 
@@ -45,12 +47,16 @@ export function SiteFooter() {
 
       <div className="site-footer__bottom">
         <div className="site-footer__bottom-inner">
-          <p>
-            © {year} Felix A. Schultz. {t("footer.rights")}.{" "}
-            <Link to={`${base}/imprint`}>{legalCopy(lng, "imprint").title}</Link> ·{" "}
-            <Link to={`${base}/privacy`}>{legalCopy(lng, "privacy").title}</Link> ·{" "}
-            <Link to={`${base}/terms`}>{legalCopy(lng, "terms").title}</Link>
-          </p>
+          <div className="site-footer__legal">
+            <p>
+              © {year} Felix A. Schultz. {t("footer.rights")}.{" "}
+              <Link to={`${base}/imprint`}>{legalCopy(lng, "imprint").title}</Link> ·{" "}
+              <Link to={`${base}/privacy`}>{legalCopy(lng, "privacy").title}</Link> ·{" "}
+              <Link to={`${base}/terms`}>{legalCopy(lng, "terms").title}</Link>
+            </p>
+            {/* "Protected by Intastellar Shield": the form and the email addresses on this site are protected from spam. */}
+            <IntaShieldBadge siteKey={SHIELD_SITE_KEY} className="site-footer__shield" />
+          </div>
           <a
             href="https://www.intastellar.eu"
             target="_blank"

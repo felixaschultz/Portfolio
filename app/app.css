@@ -4137,6 +4137,20 @@ html.has-ambient .recommendations {
   color: var(--color-accent);
 }
 
+.site-footer__legal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* Intastellar Shield badge: takes the text colour around it. */
+.site-footer__shield {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  opacity: 0.85;
+}
+
 .site-footer__company-mark {
   display: inline-flex;
   flex-shrink: 0;

@@ -26,6 +26,7 @@
     "migrate:home-picks": "tsx scripts/migrate-home-picks-to-library.ts"
   },
   "dependencies": {
+    "@intastellar/shield-react": "^1.0.0-beta.1",
     "@intastellar/signin-sdk-react": "^1.1.304",
     "@mjackson/node-fetch-server": "^0.2.0",
     "@react-router/node": "7.18.7",

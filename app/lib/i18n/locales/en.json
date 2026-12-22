@@ -323,7 +323,7 @@
           "c/o Felix A. Schultz",
           "Toldbodgade 3, st. 9",
           "6300 Gråsten, Denmark",
-          "Email: info@felix-schultz.dk",
+          "Email: [[email]]",
           "CVR (business registration number): 41604409"
         ]
       },
@@ -350,7 +350,7 @@
       {
         "heading": "Who is responsible for your data",
         "paragraphs": [
-          "The data controller is Intastellar Solutions, International, Toldbodgade 3, st. 9, 6300 Gråsten, Denmark (CVR 41604409), represented by Felix A. Schultz. For any privacy question, contact info@felix-schultz.dk."
+          "The data controller is Intastellar Solutions, International, Toldbodgade 3, st. 9, 6300 Gråsten, Denmark (CVR 41604409), represented by Felix A. Schultz. For any privacy question, contact [[email]]."
         ]
       },
       {
@@ -401,7 +401,7 @@
       {
         "heading": "Your rights",
         "paragraphs": [
-          "Under the GDPR, you have the right to access, correct, or delete your data, to restrict or object to its processing, and to receive a copy of it in a portable format. To exercise any of these rights, contact info@felix-schultz.dk.",
+          "Under the GDPR, you have the right to access, correct, or delete your data, to restrict or object to its processing, and to receive a copy of it in a portable format. To exercise any of these rights, contact [[email]].",
           "You also have the right to lodge a complaint with the Danish Data Protection Agency (Datatilsynet), www.datatilsynet.dk."
         ]
       }

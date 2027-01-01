@@ -1,6 +1,8 @@
 /**
- * Pre-render the photo library's image sizes for public albums, so visitors only ever get static
- * files. Sizes are otherwise rendered on first request, and simply.com caps concurrent PHP
+ * Pre-render the photo library's image sizes, so visitors only ever get static files. Covers
+ * private albums too when PHOTO_API_KEY is set (their sizes live under the album's secret link).
+ * New uploads are rendered at upload time; this catches older photos and albums whose
+ * visibility changed (that drops the rendered copies). Sizes are otherwise rendered on first request, and simply.com caps concurrent PHP
  * workers (~15) — a gallery full of new sizes then fails with "508 Resource Limit Is Reached".
  *
  * Requests exactly the URLs the site uses (grid srcset, lightbox sizes, blur placeholder), a few
@@ -8,7 +10,7 @@
  * re-running is cheap.
  *
  * Usage:
- *   npm run library:warm                         # all public albums
+ *   npm run library:warm                         # all albums (public only without PHOTO_API_KEY)
  *   npm run library:warm -- --album tenor-ocean  # one or more (comma-separated)
  *   Options: --max-width 2048 (covers grid and lightbox — the largest size the API offers)  --concurrency 6
  */
@@ -21,9 +23,10 @@ config({ path: resolve(rootDir, ".env.local") });
 config({ path: resolve(rootDir, ".env") });
 
 type Photo = { id: string; src: string; srcSet: string; fullSrc: string; fullSrcSet: string; blurSrc: string };
-type AlbumSummary = { slug: string; title: string; photoCount: number };
+type AlbumSummary = { slug: string; title: string; photoCount: number; visibility: "public" | "private" };
 
 const libraryUrl = (process.env.PHOTO_API_URL?.trim() || "https://photo-api.felix-schultz.dk").replace(/\/$/, "");
+const apiKey = process.env.PHOTO_API_KEY?.trim() || null;
 
 function parseArgs(argv: string[]) {
   const opts = { albums: [] as string[], maxWidth: 2048, concurrency: 6 };
@@ -38,7 +41,9 @@ function parseArgs(argv: string[]) {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${libraryUrl}${path}`);
+  const res = await fetch(`${libraryUrl}${path}`, {
+    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
   return (await res.json()) as T;
 }
@@ -96,8 +101,14 @@ async function main() {
   }
   const opts = parseArgs(process.argv.slice(2));
   const { albums } = await getJson<{ albums: AlbumSummary[] }>("/api/v1/albums");
-  const selected = opts.albums.length ? albums.filter((a) => opts.albums.includes(a.slug)) : albums;
-  console.log(`${selected.length} public albums · sizes up to ${opts.maxWidth}px · ${opts.concurrency} at a time\n`);
+  const withPhotos = albums.filter((a) => a.photoCount > 0);
+  const selected = opts.albums.length ? withPhotos.filter((a) => opts.albums.includes(a.slug)) : withPhotos;
+  const privateCount = selected.filter((a) => a.visibility === "private").length;
+  console.log(
+    `${selected.length} albums (${privateCount} private) · sizes up to ${opts.maxWidth}px · ${opts.concurrency} at a time`,
+  );
+  if (!apiKey) console.log("PHOTO_API_KEY not set — private albums are skipped.");
+  console.log("");
 
   const totals: Record<WarmResult, number> = { ready: 0, failed: 0 };
   for (const summary of selected) {
@@ -107,7 +118,7 @@ async function main() {
     const counts: Record<WarmResult, number> = { ready: 0, failed: 0 };
     for (const r of results) counts[r]++;
     for (const key of Object.keys(totals) as WarmResult[]) totals[key] += counts[key];
-    console.log(`→ ${summary.slug}: ${counts.ready} sizes ready${counts.failed ? ` · ${counts.failed} failed` : ""}`);
+    console.log(`→ ${summary.slug}${summary.visibility === "private" ? " (private)" : ""}: ${counts.ready} sizes ready${counts.failed ? ` · ${counts.failed} failed` : ""}`);
   }
   console.log(`\nDone: ${totals.ready} sizes ready · ${totals.failed} failed${totals.failed ? " — re-run to retry" : ""}`);
   if (totals.failed) process.exitCode = 1;

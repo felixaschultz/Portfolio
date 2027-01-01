@@ -76,6 +76,10 @@ function send_image_file(string $path, string $format, string $cacheControl): ne
     exit;
 }
 
+/**
+ * Renders $dest from the original unless it exists. A lock per file makes simultaneous requests
+ * for the same new size wait for one render instead of each decoding the original.
+ */
 function ensure_variant(array $photo, int $width, string $format, string $dest): void
 {
     if (is_file($dest)) {
@@ -85,7 +89,74 @@ function ensure_variant(array $photo, int $width, string $format, string $dest):
     if (!is_file($source)) {
         abort(404, 'Original missing');
     }
-    render_variant($photo, $source, $width, $format, $dest);
+    $lockDir = STORAGE_DIR . '/locks';
+    if (!is_dir($lockDir)) {
+        @mkdir($lockDir, 0755, true);
+    }
+    $lockPath = $lockDir . '/' . md5($dest) . '.lock';
+    $lock = @fopen($lockPath, 'c');
+    if ($lock) {
+        flock($lock, LOCK_EX);
+    }
+    try {
+        clearstatcache(true, $dest);
+        if (!is_file($dest)) {
+            render_variant($photo, $source, $width, $format, $dest);
+        }
+    } finally {
+        if ($lock) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            @unlink($lockPath);
+        }
+    }
+}
+
+/** Every webp width the API links to for a photo (see api_photo()): blur, srcSet, src and fullSrc. */
+function site_variant_widths(array $photo): array
+{
+    $widths = [160, 1024, 2048];
+    foreach (VARIANT_WIDTHS as $w) {
+        if ($w < 320 || $w > 2048) {
+            continue;
+        }
+        $widths[] = $w;
+        if ($w >= (int) $photo['width']) {
+            break;
+        }
+    }
+    $widths = array_values(array_unique($widths));
+    rsort($widths);
+    return $widths;
+}
+
+function site_variant_path(array $photo, string $visibility, int $width, string $format): string
+{
+    return $visibility === 'public'
+        ? public_variant_path($photo['id'], $width, $format)
+        : secret_variant_path(album_media_token($photo['album_id']), $photo['id'], $width, $format);
+}
+
+/**
+ * Renders every size the site links to, so visitors only ever get static files. The largest
+ * comes from the original; the rest from that copy, which is far quicker than decoding a large
+ * original again for each size. (It is already oriented and has no metadata, hence the overrides.)
+ */
+function prerender_site_variants(array $photo, string $visibility): void
+{
+    if ($visibility !== 'public') {
+        ensure_secret_media_htaccess();
+    }
+    $widths = site_variant_widths($photo);
+    $largest = site_variant_path($photo, $visibility, $widths[0], 'webp');
+    ensure_variant($photo, $widths[0], 'webp', $largest);
+    $derived = ['exif' => '{}', 'mime' => 'image/webp'] + $photo;
+    foreach (array_slice($widths, 1) as $width) {
+        $dest = site_variant_path($photo, $visibility, $width, 'webp');
+        if (!is_file($dest)) {
+            render_variant($derived, $largest, $width, 'webp', $dest);
+        }
+    }
 }
 
 function validate_variant_request(int $width, string $format): void

@@ -440,8 +440,8 @@ function delete_photo(array $photo): void
 }
 
 /**
- * Stores an uploaded file as a new photo in $album. The original is kept byte-for-byte;
- * only the dashboard thumbnail is rendered now, other sizes on first request.
+ * Stores an uploaded file as a new photo in $album. The original is kept byte-for-byte; the
+ * sizes the site uses and the dashboard thumbnail are rendered now, anything else on first request.
  */
 function ingest_photo(array $album, string $tmpPath, string $originalName, ?string $sourceRef = null): array
 {
@@ -494,6 +494,12 @@ function ingest_photo(array $album, string $tmpPath, string $originalName, ?stri
         array_values($photo),
     );
 
+    try {
+        prerender_site_variants($photo, (string) $album['visibility']);
+    } catch (Throwable $e) {
+        // Not fatal — missing sizes are rendered on first request (or by npm run library:warm).
+        error_log('[photo-api] pre-rendering sizes failed for ' . $photo['id'] . ': ' . $e->getMessage());
+    }
     try {
         render_variant($photo, $dest, DASHBOARD_THUMB_WIDTH, 'webp', private_variant_path($photo['id'], DASHBOARD_THUMB_WIDTH, 'webp'));
     } catch (Throwable $e) {

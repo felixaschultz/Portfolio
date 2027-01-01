@@ -2,6 +2,10 @@
     "postman.settings.dotenv-detection-notification-visibility": false,
     "workbench.colorCustomizations": {
         "statusBar.noFolderBackground": "#580F33",
+        "statusBar.noFolderForeground": "#FEFCFD"
+    },
+    "peacock.colorCustomizationsBackup": {
+        "statusBar.noFolderBackground": "#580F33",
         "statusBar.noFolderForeground": "#FEFCFD",
         "activityBar.background": "#580F33",
         "titleBar.activeBackground": "#7C1648",

@@ -10,7 +10,20 @@ import { isPreviewMode } from "./preview.server";
 const DEFAULT_BASE_URL = "https://photo-api.felix-schultz.dk";
 /** The library is optional — a slow or down server must never hold up page renders. */
 const REQUEST_TIMEOUT_MS = 4000;
-const LIST_CACHE_TTL_MS = 10_000;
+/**
+ * simply.com caps concurrent PHP processes (~15) and, when they run out, puts the whole
+ * photo-api subdomain — image files included — behind a browser check. So public API responses
+ * are reused for a few minutes, and kept (served stale, refreshed in the background) while the
+ * library is slow or down. Keyed responses (preview, Studio) stay short so edits show quickly.
+ */
+const PUBLIC_FRESH_MS = 5 * 60_000;
+const PUBLIC_STALE_MS = 60 * 60_000;
+const KEYED_FRESH_MS = 10_000;
+/** After a failed request, wait this long before asking the library again. */
+const FAILURE_BACKOFF_MS = 15_000;
+const MAX_CACHE_ENTRIES = 500;
+/** Album details requested at once when a page needs many albums. */
+const ALBUM_FETCH_CONCURRENCY = 3;
 /** Paths under /photography/ that already belong to other routes. */
 const RESERVED_SLUGS = new Set(["photos", "tag", "category"]);
 
@@ -66,41 +79,96 @@ function apiKeyForRequest(): string | null {
   return key || null;
 }
 
+/** Resolves null on 404, throws on any other failure. */
+async function apiRequest<T>(path: string, key: string | null): Promise<T | null> {
+  const res = await fetch(`${baseUrl()}${path}`, {
+    headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** Uncached — for per-visitor responses (shared albums). */
 async function apiGet<T>(path: string, key: string | null): Promise<T | null> {
   try {
-    const res = await fetch(`${baseUrl()}${path}`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
+    return await apiRequest<T>(path, key);
   } catch (err) {
     console.error(`[photo-library] GET ${path} failed:`, err);
     return null;
   }
 }
 
-/** Shared by the many loaders that need the list in one request; keyed so private albums never leak into public responses. */
-const albumsCache = new Map<string, { promise: Promise<LibraryAlbum[]>; expiresAt: number }>();
+type CacheEntry = {
+  hasValue: boolean;
+  value: unknown;
+  fetchedAt: number;
+  failedAt: number;
+  pending: Promise<unknown> | null;
+};
+
+/** Keyed by path and whether the API key was sent, so private albums never leak into public responses. */
+const responseCache = new Map<string, CacheEntry>();
+
+function refreshEntry<T>(entry: CacheEntry, path: string, key: string | null): Promise<T | null> {
+  if (entry.pending) return entry.pending as Promise<T | null>;
+  const pending = apiRequest<T>(path, key)
+    .then((value) => {
+      Object.assign(entry, { hasValue: true, value, fetchedAt: Date.now(), failedAt: 0 });
+      return value;
+    })
+    .catch((err) => {
+      console.error(`[photo-library] GET ${path} failed:`, err);
+      entry.failedAt = Date.now();
+      return entry.hasValue ? (entry.value as T | null) : null;
+    })
+    .finally(() => {
+      entry.pending = null;
+    });
+  entry.pending = pending;
+  return pending;
+}
+
+/** Cached GET: concurrent callers share one request; stale public data is served while refreshing. */
+function cachedApiGet<T>(path: string, key: string | null): Promise<T | null> {
+  const cacheKey = `${key ? "keyed" : "public"} ${path}`;
+  const freshFor = key ? KEYED_FRESH_MS : PUBLIC_FRESH_MS;
+  const staleFor = key ? 0 : PUBLIC_STALE_MS;
+  const now = Date.now();
+
+  let entry = responseCache.get(cacheKey);
+  if (!entry) {
+    if (responseCache.size >= MAX_CACHE_ENTRIES) {
+      responseCache.delete(responseCache.keys().next().value!);
+    }
+    entry = { hasValue: false, value: null, fetchedAt: 0, failedAt: 0, pending: null };
+    responseCache.set(cacheKey, entry);
+  }
+
+  const recentlyFailed = now - entry.failedAt < FAILURE_BACKOFF_MS;
+  if (entry.hasValue) {
+    const age = now - entry.fetchedAt;
+    if (age < freshFor) return Promise.resolve(entry.value as T | null);
+    if (age < freshFor + staleFor || recentlyFailed) {
+      if (!recentlyFailed) void refreshEntry<T>(entry, path, key);
+      return Promise.resolve(entry.value as T | null);
+    }
+  } else if (recentlyFailed && !entry.pending) {
+    return Promise.resolve(null);
+  }
+  return refreshEntry<T>(entry, path, key);
+}
 
 export function fetchLibraryAlbums(): Promise<LibraryAlbum[]> {
-  const key = apiKeyForRequest();
-  const cacheKey = key ? "preview" : "public";
-  const now = Date.now();
-  const cached = albumsCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) return cached.promise;
-
-  const promise = apiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", key).then((data) =>
+  return cachedApiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", apiKeyForRequest()).then((data) =>
     (data?.albums ?? []).filter((a) => a.photoCount > 0 && a.cover && !RESERVED_SLUGS.has(a.slug)),
   );
-  albumsCache.set(cacheKey, { promise, expiresAt: now + LIST_CACHE_TTL_MS });
-  return promise;
 }
 
 async function fetchLibraryAlbumDetail(slug: string): Promise<LibraryAlbumDetail | null> {
   if (RESERVED_SLUGS.has(slug) || !/^[a-z0-9-]+$/.test(slug)) return null;
-  const data = await apiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, apiKeyForRequest());
+  const data = await cachedApiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, apiKeyForRequest());
   return data?.album ?? null;
 }
 
@@ -158,7 +226,7 @@ export type TitledPhoto = {
 /** Photos with a title or alt text in public albums — one request, for site search. */
 export async function fetchTitledLibraryPhotos(): Promise<TitledPhoto[]> {
   type Row = { id: string; albumSlug: string; albumTitle: string; title: string | null; alt: string | null; takenAt: string | null; thumbSrc: string };
-  const data = await apiGet<{ photos: Row[] }>("/api/v1/photos/titled", null);
+  const data = await cachedApiGet<{ photos: Row[] }>("/api/v1/photos/titled", null);
   return (data?.photos ?? []).map((p) => ({
     key: `library-${p.id}`,
     albumSlug: p.albumSlug,
@@ -176,14 +244,14 @@ export async function fetchTitledLibraryPhotos(): Promise<TitledPhoto[]> {
 export async function fetchLibraryAlbumsForStudio(): Promise<LibraryAlbum[]> {
   const key = sharedApiKey();
   if (!key) return [];
-  const data = await apiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", key);
+  const data = await cachedApiGet<{ albums: LibraryAlbum[] }>("/api/v1/albums", key);
   return (data?.albums ?? []).filter((a) => a.photoCount > 0);
 }
 
 export async function fetchLibraryAlbumPhotosForStudio(slug: string): Promise<LibraryPhoto[] | null> {
   const key = sharedApiKey();
   if (!key || !/^[a-z0-9-]+$/.test(slug)) return null;
-  const data = await apiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, key);
+  const data = await cachedApiGet<{ album: LibraryAlbumDetail }>(`/api/v1/albums/${slug}`, key);
   return data?.album?.photos ?? null;
 }
 
@@ -309,4 +377,18 @@ export async function fetchLibraryGalleryDetail(
 export async function fetchLibraryAlbumImages(slug: string): Promise<GalleryImageItem[]> {
   const album = await fetchLibraryAlbumDetail(slug);
   return album?.photos.map(libraryPhotoToImage) ?? [];
+}
+
+/** Images of many albums, a few requests at a time — all at once would use up the host's PHP processes. */
+export async function fetchManyLibraryAlbumImages(slugs: string[]): Promise<Map<string, GalleryImageItem[]>> {
+  const result = new Map<string, GalleryImageItem[]>();
+  let next = 0;
+  const worker = async () => {
+    while (next < slugs.length) {
+      const slug = slugs[next++];
+      result.set(slug, await fetchLibraryAlbumImages(slug));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ALBUM_FETCH_CONCURRENCY, slugs.length) }, worker));
+  return result;
 }

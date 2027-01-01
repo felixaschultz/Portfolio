@@ -835,7 +835,7 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
   const imageLib = await import("./image.server");
   const { photoSrcSet, photoBlurPlaceholder, toSanityImageSource, externalPhotoSrcSet, externalPhotoBlurPlaceholder } = imageLib;
   const { fetchFlickrAlbumPhotos, fetchFlickrAlbums, flickrAlbumSlug } = flickrLib;
-  const { fetchLibraryAlbums, fetchLibraryAlbumImages, createLibraryMatcher } = photoLibrary;
+  const { fetchLibraryAlbums, fetchManyLibraryAlbumImages, createLibraryMatcher } = photoLibrary;
 
   const [galleries, flickrAlbums, libraryAlbums] = await Promise.all([
     fetchGalleries(),
@@ -846,11 +846,7 @@ export async function fetchAllPhotosForIndex(locale: Locale): Promise<PortfolioP
 
   // Library albums matching a Sanity gallery are listed under that gallery below.
   const matchLibrary = createLibraryMatcher(libraryAlbums);
-  const imagesByLibrarySlug = new Map(
-    await Promise.all(
-      libraryAlbums.map(async (album) => [album.slug, await fetchLibraryAlbumImages(album.slug)] as const),
-    ),
-  );
+  const imagesByLibrarySlug = await fetchManyLibraryAlbumImages(libraryAlbums.map((album) => album.slug));
   const libraryForGallery = new Map(
     galleries.flatMap((g) => {
       const album = g.slug ? matchLibrary(g.slug) : undefined;
